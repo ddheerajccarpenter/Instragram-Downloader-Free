@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
 import { signInWithGoogle } from '../../lib/firebase';
 import { POST_LOGIN_RELOAD_KEY, useAuth } from '../../hooks/useAuth';
+import { Seo } from '../../components/Seo';
 import { Surface } from '../../components/Surface';
 import { Button } from '../../components/Button';
 import { PageBootSkeleton } from '../../components/Skeleton';
@@ -42,6 +43,7 @@ export function AuthPage() {
 
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-center px-4 py-12">
+      <Seo route="login" />
       <PageTransition>
         <div className="w-full max-w-sm space-y-6">
           <div className="flex flex-col items-center text-center">

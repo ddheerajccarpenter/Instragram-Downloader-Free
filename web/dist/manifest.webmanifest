@@ -1,12 +1,12 @@
 {
   "name": "InstaVault",
   "short_name": "InstaVault",
-  "description": "Save what inspires you. Multi-image Instagram downloader, smart filenames, and Gemini AI image enhancer.",
+  "description": "Save Instagram carousel images as separate files with clean numbered filenames and optional cloud history sync.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#09090b",
-  "theme_color": "#09090b",
+  "background_color": "#0a0a0b",
+  "theme_color": "#0a0a0b",
   "icons": [
     {
       "src": "/icons/icon.svg",

@@ -5,6 +5,7 @@ import { ArrowRight, Download, History, Link2, Upload } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { listHistory } from '../../services/instavault';
 import { readLocalHistory } from '../../lib/localHistory';
+import { Seo } from '../../components/Seo';
 import { Surface } from '../../components/Surface';
 import { Input } from '../../components/Input';
 import { Button } from '../../components/Button';
@@ -39,12 +40,13 @@ export function HomePage() {
 
   return (
     <PageTransition>
+      <Seo route="home" />
       <div className="space-y-8">
         <Surface className="p-5 sm:p-8">
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--ink)] sm:text-[28px]">
+          <h1 className="text-balance text-2xl font-semibold text-[var(--ink)] sm:text-[28px]">
             Save what inspires you.
           </h1>
-          <p className="mt-2 max-w-xl text-sm text-[var(--ink-muted)]">
+          <p className="mt-2 max-w-xl text-pretty text-sm text-[var(--ink-muted)]">
             Download Instagram carousel images as separate files with clean, numbered names. No account required for local use.
           </p>
 
@@ -99,8 +101,11 @@ export function HomePage() {
           {!authReady || historyQuery.isLoading ? (
             <HistoryListSkeleton rows={3} />
           ) : recent.length === 0 ? (
-            <Surface className="px-6 py-10 text-center text-sm text-[var(--ink-muted)]">
-              No downloads yet. Paste an Instagram link or upload images to start.
+            <Surface className="flex flex-col items-center gap-3 px-6 py-10 text-center text-sm text-[var(--ink-muted)]">
+              <p className="text-pretty">No downloads yet. Paste an Instagram link or upload images to start.</p>
+              <Button asChild size="sm" variant="secondary">
+                <Link to="/downloader">Open Fetch</Link>
+              </Button>
             </Surface>
           ) : (
             <Surface className="divide-y overflow-hidden">
@@ -133,6 +138,27 @@ export function HomePage() {
               ))}
             </Surface>
           )}
+        </section>
+
+        <section className="grid gap-4 border-t border-[var(--border)] pt-6 sm:grid-cols-3">
+          <div>
+            <h2 className="text-sm font-medium text-[var(--ink)]">Separate files, no ZIP</h2>
+            <p className="mt-1 text-pretty text-xs leading-relaxed text-[var(--ink-muted)]">
+              Each carousel slide saves as its own image file so you can open, share, and sort them directly.
+            </p>
+          </div>
+          <div>
+            <h2 className="text-sm font-medium text-[var(--ink)]">Clean numbered names</h2>
+            <p className="mt-1 text-pretty text-xs leading-relaxed text-[var(--ink-muted)]">
+              Titles turn into readable filenames like <code className="font-mono">morning_habits_01.jpg</code> without duplicates.
+            </p>
+          </div>
+          <div>
+            <h2 className="text-sm font-medium text-[var(--ink)]">Local-first privacy</h2>
+            <p className="mt-1 text-pretty text-xs leading-relaxed text-[var(--ink-muted)]">
+              Use everything locally without signing up. Google sign-in is optional for synced cloud history.
+            </p>
+          </div>
         </section>
       </div>
     </PageTransition>

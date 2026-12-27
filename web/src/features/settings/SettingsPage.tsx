@@ -6,6 +6,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { updateCloudSavePreference } from '../../services/instavault';
 import { clearLocalHistory } from '../../lib/localHistory';
+import { Seo } from '../../components/Seo';
 import { Surface } from '../../components/Surface';
 import { Switch } from '../../components/liquid-glass/controls/Switch';
 import { toast } from '../../components/liquid-glass/glass-toast';
@@ -31,9 +32,10 @@ export function SettingsPage() {
 
   return (
     <PageTransition>
+      <Seo route="settings" />
       <div className="max-w-2xl space-y-5">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+          <h1 className="text-balance text-xl font-semibold">Settings</h1>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
             Account sync, storage preferences, and app installation.
           </p>

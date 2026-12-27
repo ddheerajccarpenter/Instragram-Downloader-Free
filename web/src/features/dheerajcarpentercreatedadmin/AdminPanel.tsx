@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { getSupabaseClient } from '../../lib/supabase';
+import { Seo } from '../../components/Seo';
 import { Surface } from '../../components/Surface';
 import { Button } from '../../components/Button';
 import { PageBootSkeleton, Skeleton, StatsGridSkeleton } from '../../components/Skeleton';
@@ -22,6 +23,7 @@ type AdminStats = {
 function NotFound() {
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-center px-4 text-center">
+      <Seo route="admin" />
       <Surface className="w-full max-w-sm p-8">
         <p className="font-mono text-xs text-[var(--ink-subtle)]">404</p>
         <h1 className="mt-2 text-lg font-semibold">Page not found</h1>
@@ -73,6 +75,7 @@ export default function AdminPanel() {
 
   return (
     <div className="min-h-[100dvh] text-[var(--ink)]">
+      <Seo route="admin" titleOverride="InstaVault Admin" />
       <header
         className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/85 backdrop-blur-md"
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}

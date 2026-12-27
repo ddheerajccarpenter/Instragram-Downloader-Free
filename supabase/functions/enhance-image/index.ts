@@ -18,6 +18,7 @@ import {
   env,
   errorResponse,
   handleFunctionError,
+  isUuid,
   jsonResponse,
   originAllowed,
   preflightResponse,
@@ -26,6 +27,7 @@ import { ensureProfile, requireInstaVaultUser, restHeaders } from "../_shared/in
 import { MAX_SOURCE_BYTES, detectImage } from "../_shared/images.ts";
 import { storageSign, storageUpload } from "../_shared/storage.ts";
 import { supaConfig } from "../_shared/supa.ts";
+import { clientIp, enforceRateLimit } from "../_shared/ratelimit.ts";
 
 const DEFAULT_MODEL = "gpt-image-2";
 const SIGNED_URL_TTL_SECONDS = 300;
@@ -72,7 +74,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== "POST") return errorResponse(405, "method_not_allowed", origin);
 
   try {
+    const ipLimit = await enforceRateLimit({
+      scope: "enhance-image:ip",
+      key: clientIp(req),
+      limit: 20,
+      windowSeconds: 60,
+      origin,
+    });
+    if (ipLimit) return ipLimit;
+
     const user = await requireInstaVaultUser(req);
+    const uidLimit = await enforceRateLimit({
+      scope: "enhance-image:uid",
+      key: user.uid,
+      limit: 6,
+      windowSeconds: 60,
+      origin,
+    });
+    if (uidLimit) return uidLimit;
+
     const { url: supaUrl, serviceKey } = supaConfig();
 
     // STRICT server-side authorization: admin OR verified Cashfree entitlement only.
@@ -108,12 +128,41 @@ Deno.serve(async (req: Request): Promise<Response> => {
       throw new HttpError(400, "invalid_form");
     });
 
+    const savedMediaIdRaw = String(form.get("saved_media_id") ?? "").trim();
     const file = form.get("file");
-    if (!(file instanceof File)) throw new HttpError(400, "missing_file");
-    if (file.size === 0) throw new HttpError(422, "empty_file");
-    if (file.size > MAX_SOURCE_BYTES) throw new HttpError(413, "file_too_large");
 
-    const sourceBytes = new Uint8Array(await file.arrayBuffer());
+    let sourceBytes: Uint8Array;
+    let originalFilename: string;
+
+    if (savedMediaIdRaw) {
+      if (!isUuid(savedMediaIdRaw)) throw new HttpError(400, "invalid_saved_media_id");
+      const metaRes = await fetch(
+        `${supaUrl}/rest/v1/instavault_saved_media?id=eq.${encodeURIComponent(savedMediaIdRaw)}&user_id=eq.${encodeURIComponent(user.uid)}&limit=1`,
+        { headers: restHeaders(serviceKey) },
+      );
+      if (!metaRes.ok) throw new HttpError(502, "database_error");
+      const rows = (await metaRes.json().catch(() => [])) as Array<{
+        storage_path?: string;
+        filename?: string;
+      }>;
+      const row = rows?.[0];
+      if (!row?.storage_path) throw new HttpError(404, "not_found");
+      const signed = await storageSign(row.storage_path, 120);
+      const dl = await fetch(signed);
+      if (!dl.ok) throw new HttpError(502, "storage_download_failed");
+      const arr = await dl.arrayBuffer();
+      if (arr.byteLength === 0) throw new HttpError(422, "empty_file");
+      if (arr.byteLength > MAX_SOURCE_BYTES) throw new HttpError(413, "file_too_large");
+      sourceBytes = new Uint8Array(arr);
+      originalFilename = safeFilename(String(form.get("filename") ?? row.filename ?? "image"), "png");
+    } else {
+      if (!(file instanceof File)) throw new HttpError(400, "missing_file");
+      if (file.size === 0) throw new HttpError(422, "empty_file");
+      if (file.size > MAX_SOURCE_BYTES) throw new HttpError(413, "file_too_large");
+      sourceBytes = new Uint8Array(await file.arrayBuffer());
+      originalFilename = safeFilename(String(form.get("filename") ?? file.name ?? "image"), "png");
+    }
+
     const info = detectImage(sourceBytes);
     if (!info) throw new HttpError(415, "unsupported_image");
 
@@ -121,7 +170,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const targetQuality: "high" | "medium" = resolutionRaw === "4K" ? "high" : "medium";
     const resolutionLabel = resolutionRaw === "4K" ? "4K" : "2K";
     const saveToCloud = String(form.get("save_to_cloud") ?? "false").toLowerCase() === "true";
-    const originalFilename = safeFilename(String(form.get("filename") ?? file.name ?? "image"), "png");
 
     const model = env("OPENAI_IMAGE_MODEL", DEFAULT_MODEL).trim() || DEFAULT_MODEL;
     const size = pickSize(info.width, info.height);

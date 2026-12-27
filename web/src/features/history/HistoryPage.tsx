@@ -6,6 +6,7 @@ import { ExternalLink, LogIn, Search, Trash2 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { clearAllHistory, deleteHistoryEntry, listHistory } from '../../services/instavault';
 import { clearLocalHistory, deleteLocalHistory, readLocalHistory } from '../../lib/localHistory';
+import { Seo } from '../../components/Seo';
 import { Surface } from '../../components/Surface';
 import { Input } from '../../components/Input';
 import { toast } from '../../components/liquid-glass/glass-toast';
@@ -69,10 +70,11 @@ export function HistoryPage() {
 
   return (
     <PageTransition>
+      <Seo route="history" />
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold tracking-tight">Download History</h1>
+            <h1 className="text-balance text-xl font-semibold">Download History</h1>
             <p className="mt-1 text-sm text-[var(--ink-muted)]">
               {user
                 ? 'Synced to your Google account until you delete records.'

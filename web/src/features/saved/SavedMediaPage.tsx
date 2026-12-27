@@ -6,6 +6,7 @@ import { Download, LogIn, Trash2 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { deleteSavedMedia, listSavedMedia, signSavedMediaUrl } from '../../services/instavault';
 import { downloadSingleFile } from '../../lib/downloader';
+import { Seo } from '../../components/Seo';
 import { Surface } from '../../components/Surface';
 import { toast } from '../../components/liquid-glass/glass-toast';
 import { Button } from '../../components/Button';
@@ -59,8 +60,9 @@ export function SavedMediaPage() {
   if (!user) {
     return (
       <PageTransition>
+        <Seo route="saved" />
         <div className="space-y-4">
-          <h1 className="text-xl font-semibold tracking-tight">Saved Media</h1>
+          <h1 className="text-balance text-xl font-semibold">Saved Media</h1>
           <Surface className="px-6 py-12 text-center">
             <p className="text-sm font-medium">Optional cloud backup</p>
             <p className="mx-auto mt-1 max-w-md text-xs text-[var(--ink-muted)]">
@@ -83,9 +85,10 @@ export function SavedMediaPage() {
 
   return (
     <PageTransition>
+      <Seo route="saved" />
       <div className="space-y-6">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Saved Media</h1>
+          <h1 className="text-balance text-xl font-semibold">Saved Media</h1>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
             Private cloud copies stored strictly for your Google account.
           </p>

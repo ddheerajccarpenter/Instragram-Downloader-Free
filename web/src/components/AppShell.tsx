@@ -65,7 +65,7 @@ export function AppShell() {
       >
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-3 sm:px-4">
           <Link to="/" className="flex shrink-0 items-center gap-2 text-sm font-semibold tracking-tight">
-            <img src="/icons/icon.svg" alt="" className="h-6 w-6 rounded-[7px]" />
+            <img src="/icons/icon.svg" alt="" className="size-6 rounded-[7px]" />
             <span>InstaVault</span>
           </Link>
 
@@ -133,6 +133,17 @@ export function AppShell() {
 
       <main className="mx-auto max-w-5xl px-3 pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] pt-5 sm:px-4 sm:pt-8">
         <Outlet />
+        <footer className="mt-14 border-t border-[var(--border)] pt-5 text-xs text-[var(--ink-subtle)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>InstaVault</span>
+            <nav aria-label="Footer" className="flex flex-wrap items-center gap-4">
+              <Link to="/about" className="transition-colors duration-150 hover:text-[var(--ink)]">About</Link>
+              <Link to="/privacy" className="transition-colors duration-150 hover:text-[var(--ink)]">Privacy</Link>
+              <Link to="/terms" className="transition-colors duration-150 hover:text-[var(--ink)]">Terms</Link>
+              <Link to="/contact" className="transition-colors duration-150 hover:text-[var(--ink)]">Contact</Link>
+            </nav>
+          </div>
+        </footer>
       </main>
 
       {/* Floating Liquid Glass bottom dock on desktop & mobile (5 spacious tabs) */}

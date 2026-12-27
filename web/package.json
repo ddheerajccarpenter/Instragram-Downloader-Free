@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "InstaVault — Save what inspires you. Instagram media downloader, smart multi-image saving, and Gemini AI image enhancer (PWA).",
+  "description": "InstaVault — Save what inspires you. Multi-image Instagram carousel downloader with smart numbered filenames (PWA).",
   "scripts": {
     "dev": "vite --port 3000",
-    "build": "tsc -b && vite build",
+    "build": "node scripts/generate-seo.mjs && tsc -b && vite build",
     "preview": "vite preview --port 3000",
     "lint": "tsc --noEmit",
     "test": "vitest run",

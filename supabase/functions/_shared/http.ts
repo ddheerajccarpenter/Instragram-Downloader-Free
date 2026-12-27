@@ -1,4 +1,4 @@
-// Shared HTTP helpers for Slip Edge Functions.
+// Shared HTTP helpers for InstaVault Edge Functions.
 
 export class HttpError extends Error {
   status: number;

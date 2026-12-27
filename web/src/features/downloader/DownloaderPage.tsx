@@ -26,6 +26,7 @@ import {
   type MediaItem,
 } from '../../services/instavault';
 import { addLocalHistory } from '../../lib/localHistory';
+import { Seo } from '../../components/Seo';
 import { Surface } from '../../components/Surface';
 import { Input } from '../../components/Input';
 import { Checkbox } from '../../components/liquid-glass/controls/Checkbox';
@@ -283,10 +284,11 @@ export function DownloaderPage() {
 
   return (
     <PageTransition>
+      <Seo route="downloader" />
       <div className="space-y-6">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Downloader</h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
+          <h1 className="text-balance text-xl font-semibold">Downloader</h1>
+          <p className="mt-1 text-pretty text-sm text-[var(--ink-muted)]">
             Fetch authorized Instagram media or drop owned carousel images to rename and download separately.
           </p>
         </div>
@@ -296,51 +298,56 @@ export function DownloaderPage() {
             <div className="min-w-0 flex-1">
               <Input
                 type="url"
+                inputSize="lg"
                 clearable
                 onClear={() => setUrlInput('')}
-                start={<Link2 className="h-4 w-4" />}
+                start={<Link2 className="size-4" />}
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
                 enterKeyHint="go"
-                placeholder="Paste Instagram post, carousel, or Reel URL"
+                placeholder="Paste Instagram post, carousel, or Reel link"
                 aria-label="Instagram URL"
               />
             </div>
-            <Button type="submit" variant="primary" disabled={fetching} className="shrink-0">
-              {fetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-              <span>{fetching ? 'Fetching...' : 'Fetch Media'}</span>
+            <Button type="submit" variant="primary" disabled={fetching} className="h-11 shrink-0 px-6">
+              {fetching ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+              <span>{fetching ? 'Fetching...' : 'Get Download'}</span>
             </Button>
           </form>
 
-          {/* Interactive File Drop zone (DesignBookmark file-drop inspired) */}
-          <label
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={handleDrop}
-            className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-6 text-center transition-[transform,border-color,background-color] duration-150 ${
-              dragOver
-                ? 'scale-[0.99] border-[var(--focus)] bg-[var(--focus)]/5'
-                : 'border-[var(--border-strong)] bg-[var(--elevated)]/50 hover:bg-[var(--elevated)]'
-            }`}
-          >
-            <ImagePlus className="h-5 w-5 text-[var(--ink-subtle)]" strokeWidth={1.6} />
-            <span className="text-sm font-medium text-[var(--ink)]">
-              Drop owned images here or click to browse
-            </span>
-            <span className="text-xs text-[var(--ink-subtle)]">
-              PNG, JPEG, or WebP · Official Instagram Graph API only for URLs
-            </span>
-            <input
-              type="file"
-              multiple
-              accept="image/png,image/jpeg,image/webp"
-              onChange={handleUploadOwnedImages}
-              className="sr-only"
-            />
-          </label>
+          <details className="group border-t border-[var(--border)] pt-3">
+            <summary className="cursor-pointer select-none text-xs font-medium text-[var(--ink-muted)] transition-colors duration-150 hover:text-[var(--ink)]">
+              Or upload owned images directly
+            </summary>
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={handleDrop}
+              className={`mt-3 flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-5 text-center transition-[transform,border-color,background-color] duration-150 ${
+                dragOver
+                  ? 'scale-[0.99] border-[var(--focus)] bg-[var(--focus)]/5'
+                  : 'border-[var(--border-strong)] bg-[var(--elevated)]/50 hover:bg-[var(--elevated)]'
+              }`}
+            >
+              <ImagePlus className="size-5 text-[var(--ink-subtle)]" strokeWidth={1.6} />
+              <span className="text-sm font-medium text-[var(--ink)]">
+                Drop owned images here or click to browse
+              </span>
+              <span className="text-xs text-[var(--ink-subtle)]">
+                PNG, JPEG, or WebP · separate numbered downloads
+              </span>
+              <input
+                type="file"
+                multiple
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleUploadOwnedImages}
+                className="sr-only"
+              />
+            </label>
+          </details>
         </Surface>
 
         {notice ? (

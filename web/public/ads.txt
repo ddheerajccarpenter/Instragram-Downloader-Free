@@ -1,0 +1,2 @@
+# InstaVault ads.txt — uncomment and replace with your approved Google AdSense publisher ID.
+# google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0

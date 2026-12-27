@@ -15,6 +15,7 @@ import { ensureProfile, requireInstaVaultUser, restHeaders } from "../_shared/in
 import { MAX_SOURCE_BYTES, detectImage } from "../_shared/images.ts";
 import { storageDelete, storageSign, storageUpload } from "../_shared/storage.ts";
 import { supaConfig } from "../_shared/supa.ts";
+import { clientIp, enforceRateLimit } from "../_shared/ratelimit.ts";
 
 const SIGNED_URL_TTL_SECONDS = 300;
 
@@ -27,7 +28,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const action = new URL(req.url).searchParams.get("action") ?? "list";
 
   try {
+    const ipLimit = await enforceRateLimit({
+      scope: "saved-media:ip",
+      key: clientIp(req),
+      limit: 40,
+      windowSeconds: 60,
+      origin,
+    });
+    if (ipLimit) return ipLimit;
+
     const user = await requireInstaVaultUser(req);
+    const uidLimit = await enforceRateLimit({
+      scope: action === "upload" ? "saved-media-upload:uid" : "saved-media:uid",
+      key: user.uid,
+      limit: action === "upload" ? 15 : 40,
+      windowSeconds: 60,
+      origin,
+    });
+    if (uidLimit) return uidLimit;
+
     const { url, serviceKey } = supaConfig();
     await ensureProfile(url, serviceKey, user);
 

@@ -1,12 +1,13 @@
 import { useEffect, useState, type ChangeEvent, type DragEvent } from 'react';
-import { motion } from 'motion/react';
-import { AlertTriangle, Download, ImagePlus, Loader2, Sparkles } from 'lucide-react';
-import { downloadAllSequentially, downloadSingleFile } from '../../lib/downloader';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, Check, Download, ImagePlus, Loader2, RotateCcw } from 'lucide-react';
+import { downloadSingleFile } from '../../lib/downloader';
 import { getFirebaseIdToken } from '../../lib/firebase';
 import { edgeFunctionUrl } from '../../lib/supabase';
+import { listSavedMedia, signSavedMediaUrl, type SavedMediaRecord } from '../../services/instavault';
 import { Surface } from '../../components/Surface';
 import { Switch } from '../../components/liquid-glass/controls/Switch';
-import { RangeSlider } from '../../components/liquid-glass/controls/RangeSlider';
+import { Skeleton } from '../../components/Skeleton';
 import { toast } from '../../components/liquid-glass/glass-toast';
 import { Button } from '../../components/Button';
 
@@ -27,7 +28,8 @@ type EnhanceImageResult = {
 };
 
 async function enhanceImageWithOpenAI(params: {
-  file: File;
+  file?: File | null;
+  savedMediaId?: string | null;
   filename: string;
   resolution: '2K' | '4K';
   saveToCloud: boolean;
@@ -36,7 +38,13 @@ async function enhanceImageWithOpenAI(params: {
   if (!token) throw new Error('Please sign in first.');
 
   const form = new FormData();
-  form.append('file', params.file);
+  if (params.savedMediaId) {
+    form.append('saved_media_id', params.savedMediaId);
+  } else if (params.file) {
+    form.append('file', params.file);
+  } else {
+    throw new Error('Select an image first.');
+  }
   form.append('filename', params.filename);
   form.append('resolution', params.resolution);
   form.append('save_to_cloud', String(params.saveToCloud));
@@ -48,6 +56,10 @@ async function enhanceImageWithOpenAI(params: {
   });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.ok) {
+    if (res.status === 429) {
+      const wait = typeof data?.retry_after_seconds === 'number' ? data.retry_after_seconds : 60;
+      throw new Error(`Rate limit reached. Please wait ${wait}s before enhancing again.`);
+    }
     const code = typeof data?.error === 'string' ? data.error : `http_${res.status}`;
     if (res.status === 403 || code === 'forbidden') throw new Error('Access denied.');
     if (code === 'openai_not_configured') {
@@ -58,32 +70,85 @@ async function enhanceImageWithOpenAI(params: {
   return data as EnhanceImageResult;
 }
 
+function SavedThumb({
+  item,
+  selected,
+  onSelect,
+}: {
+  item: SavedMediaRecord;
+  selected: boolean;
+  onSelect: (item: SavedMediaRecord, signedUrl: string) => void;
+}) {
+  const thumbQuery = useQuery({
+    queryKey: ['iv-admin-thumb', item.id],
+    staleTime: 240_000,
+    queryFn: () => signSavedMediaUrl(item.id),
+  });
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (thumbQuery.data) onSelect(item, thumbQuery.data);
+      }}
+      disabled={!thumbQuery.data}
+      className={`group relative aspect-square overflow-hidden rounded-xl border bg-[var(--elevated)] text-left transition-colors duration-150 ${
+        selected
+          ? 'border-[var(--focus)] ring-2 ring-[var(--focus)]/30'
+          : 'border-[var(--border)] hover:border-[var(--border-strong)]'
+      }`}
+      title={item.filename}
+    >
+      {thumbQuery.data ? (
+        <img
+          src={thumbQuery.data}
+          alt={item.filename}
+          className="img-outline size-full object-cover"
+        />
+      ) : (
+        <Skeleton className="size-full rounded-none" />
+      )}
+      {selected ? (
+        <span className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-[var(--focus)] text-white">
+          <Check className="size-3" />
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 /**
  * Protected admin-only OpenAI Image Enhancer module.
  * Imported lazily ONLY inside `AdminPanel.tsx` after backend role verification.
- * Server enforces `private.instavault_admins` (or future Cashfree entitlements).
  */
 export default function AdminEnhancerPanel() {
   const [file, setFile] = useState<File | null>(null);
+  const [savedMediaId, setSavedMediaId] = useState<string | null>(null);
   const [filename, setFilename] = useState('image.png');
-  const [originalUrl, setOriginalUrl] = useState<string | null>(null);
+  const [selectedPreviewUrl, setSelectedPreviewUrl] = useState<string | null>(null);
   const [resolution, setResolution] = useState<'2K' | '4K'>('2K');
   const [saveToCloud, setSaveToCloud] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<EnhanceImageResult | null>(null);
-  const [comparePos, setComparePos] = useState(50);
+
+  const savedQuery = useQuery({
+    queryKey: ['iv-admin-saved-media'],
+    queryFn: listSavedMedia,
+    staleTime: 30_000,
+  });
 
   useEffect(() => {
     return () => {
-      if (originalUrl?.startsWith('blob:')) URL.revokeObjectURL(originalUrl);
+      if (selectedPreviewUrl?.startsWith('blob:')) URL.revokeObjectURL(selectedPreviewUrl);
     };
-  }, [originalUrl]);
+  }, [selectedPreviewUrl]);
 
-  const loadFile = (picked?: File) => {
+  const loadLocalFile = (picked?: File) => {
     setError(null);
     setResult(null);
+    setSavedMediaId(null);
     if (!picked) return;
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(picked.type)) {
       setError('Only PNG, JPEG, and WebP images are supported.');
@@ -95,39 +160,48 @@ export default function AdminEnhancerPanel() {
     }
     setFile(picked);
     setFilename(picked.name);
-    setOriginalUrl(URL.createObjectURL(picked));
+    setSelectedPreviewUrl(URL.createObjectURL(picked));
+  };
+
+  const handleSelectFromSaved = (item: SavedMediaRecord, signedUrl: string) => {
+    setError(null);
+    setResult(null);
+    setFile(null);
+    setSavedMediaId(item.id);
+    setFilename(item.filename);
+    setSelectedPreviewUrl(signedUrl);
   };
 
   const handleFilePick = (event: ChangeEvent<HTMLInputElement>) => {
-    loadFile(event.target.files?.[0]);
+    loadLocalFile(event.target.files?.[0]);
     event.target.value = '';
   };
 
   const handleDrop = (event: DragEvent<HTMLLabelElement>) => {
     event.preventDefault();
     setDragOver(false);
-    loadFile(event.dataTransfer.files?.[0]);
+    loadLocalFile(event.dataTransfer.files?.[0]);
   };
 
   const handleEnhance = async () => {
-    if (!file) return;
+    if ((!file && !savedMediaId) || busy) return;
     setError(null);
     setBusy(true);
     try {
-      const enhanced = await enhanceImageWithOpenAI({ file, filename, resolution, saveToCloud });
+      const enhanced = await enhanceImageWithOpenAI({
+        file,
+        savedMediaId,
+        filename,
+        resolution,
+        saveToCloud,
+      });
       setResult(enhanced);
-      setComparePos(50);
       toast(`Enhanced (${enhanced.model})`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Enhancement failed.');
     } finally {
       setBusy(false);
     }
-  };
-
-  const downloadOriginal = async () => {
-    if (!originalUrl) return;
-    await downloadSingleFile({ id: 'orig', url: originalUrl, filename });
   };
 
   const downloadEnhanced = async () => {
@@ -137,42 +211,62 @@ export default function AdminEnhancerPanel() {
       url: result.enhanced_signed_url || result.enhanced_data_url,
       filename: result.enhanced_filename,
     });
+    toast(`Downloaded ${result.enhanced_filename}`);
   };
 
-  const downloadBoth = async () => {
-    if (!originalUrl || !result) return;
-    await downloadAllSequentially(
-      [
-        { id: 'orig', url: originalUrl, filename },
-        {
-          id: 'enh',
-          url: result.enhanced_signed_url || result.enhanced_data_url,
-          filename: result.enhanced_filename,
-        },
-      ],
-      () => {},
-      400,
-    );
-    toast('Downloaded both versions');
-  };
+  const savedImages = (savedQuery.data ?? []).filter((item) => item.kind === 'original');
 
   return (
     <section className="space-y-4">
       <div>
-        <h2 className="text-base font-semibold tracking-tight">AI Image Enhancer</h2>
-        <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-          Server-side OpenAI image enhancement restricted to verified admin access (future Cashfree entitlement ready).
+        <h2 className="text-base font-semibold">AI Image Enhancer</h2>
+        <p className="mt-0.5 text-pretty text-xs text-[var(--ink-muted)]">
+          Pick an image from your history/saved media or upload one, then click the circular AI button in the bottom-right corner to enhance and download.
         </p>
       </div>
 
       <Surface variant="subtle" className="flex items-start gap-2.5 p-3.5 text-xs text-[var(--warn)]">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <p>
-          AI enhancement can slightly alter small text, numbers, labels, or chart details. Always inspect the comparison slider against the original image.
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+        <p className="text-pretty">
+          AI enhancement can slightly alter small text, numbers, labels, or chart details. Rate limited to 6 enhancements per minute per account.
         </p>
       </Surface>
 
-      <Surface className="space-y-4 p-4 sm:p-5">
+      {/* Select image from admin's Saved / History */}
+      <Surface className="space-y-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-medium text-[var(--ink)]">Select from saved history</h3>
+          <span className="tabular-nums text-xs text-[var(--ink-subtle)]">
+            {savedImages.length} {savedImages.length === 1 ? 'image' : 'images'}
+          </span>
+        </div>
+
+        {savedQuery.isLoading ? (
+          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="aspect-square w-full rounded-xl" />
+            ))}
+          </div>
+        ) : savedImages.length === 0 ? (
+          <p className="text-xs text-[var(--ink-subtle)]">
+            No saved images in your history yet. Upload an image below or enable Cloud Media Storage in Settings.
+          </p>
+        ) : (
+          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5">
+            {savedImages.slice(0, 15).map((item) => (
+              <SavedThumb
+                key={item.id}
+                item={item}
+                selected={savedMediaId === item.id}
+                onSelect={handleSelectFromSaved}
+              />
+            ))}
+          </div>
+        )}
+      </Surface>
+
+      {/* Upload + controls */}
+      <Surface className="space-y-4 p-4">
         <label
           onDragOver={(e) => {
             e.preventDefault();
@@ -180,15 +274,15 @@ export default function AdminEnhancerPanel() {
           }}
           onDragLeave={() => setDragOver(false)}
           onDrop={handleDrop}
-          className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-6 text-center transition-[transform,border-color,background-color] duration-150 ${
+          className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-5 text-center transition-[transform,border-color,background-color] duration-150 ${
             dragOver
               ? 'scale-[0.99] border-[var(--focus)] bg-[var(--focus)]/5'
               : 'border-[var(--border-strong)] bg-[var(--elevated)]/50 hover:bg-[var(--elevated)]'
           }`}
         >
-          <ImagePlus className="h-5 w-5 text-[var(--ink-subtle)]" strokeWidth={1.6} />
+          <ImagePlus className="size-5 text-[var(--ink-subtle)]" strokeWidth={1.6} />
           <span className="max-w-full truncate text-sm font-medium text-[var(--ink)]">
-            {file ? file.name : 'Drop an image or click to select'}
+            Or drop an image here
           </span>
           <span className="text-xs text-[var(--ink-subtle)]">PNG, JPEG, or WebP · max 10 MB</span>
           <input
@@ -200,7 +294,7 @@ export default function AdminEnhancerPanel() {
         </label>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--elevated)] p-1">
+          <div className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--elevated)] p-1">
             {(['2K', '4K'] as const).map((tier) => (
               <button
                 key={tier}
@@ -220,32 +314,10 @@ export default function AdminEnhancerPanel() {
           <Switch
             checked={saveToCloud}
             onChange={setSaveToCloud}
-            label="Save copies privately"
+            label="Save enhanced copy"
             size="sm"
           />
-
-          <Button variant="primary" disabled={!file || busy} onClick={() => void handleEnhance()}>
-            {busy ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
-            <span>{busy ? 'Enhancing...' : 'Enhance'}</span>
-          </Button>
         </div>
-
-        {busy ? (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="space-y-2 border-t pt-4"
-          >
-            <div className="skeleton h-48 w-full rounded-xl" />
-            <p className="text-center text-xs text-[var(--ink-subtle)]">
-              Processing with OpenAI on the backend…
-            </p>
-          </motion.div>
-        ) : null}
 
         {error ? (
           <div
@@ -257,70 +329,79 @@ export default function AdminEnhancerPanel() {
         ) : null}
       </Surface>
 
-      {result && originalUrl ? (
-        <Surface className="space-y-4 p-4 sm:p-5">
+      {/* Selected image preview with circular bottom-right AI button -> Enhanced output */}
+      {result ? (
+        <Surface className="space-y-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-medium">Before and after</h3>
-              <p className="tabular-nums text-xs text-[var(--ink-muted)]">
-                {result.model} · {result.enhanced_width ?? '?'}×{result.enhanced_height ?? '?'} ·{' '}
-                {(result.enhanced_bytes / 1024).toFixed(0)} KB
+            <div className="min-w-0">
+              <h3 className="text-sm font-medium text-[var(--ink)]">Enhanced image</h3>
+              <p className="truncate font-mono text-xs tabular-nums text-[var(--ink-muted)]">
+                {result.enhanced_filename} · {result.enhanced_width ?? '?'}×
+                {result.enhanced_height ?? '?'} · {(result.enhanced_bytes / 1024).toFixed(0)} KB
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="secondary" onClick={() => void downloadOriginal()}>
-                <Download className="h-3.5 w-3.5" />
-                Original
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setResult(null)}
+              >
+                <RotateCcw className="size-3.5" />
+                <span>Original</span>
               </Button>
               <Button size="sm" variant="primary" onClick={() => void downloadEnhanced()}>
-                <Download className="h-3.5 w-3.5" />
-                Enhanced
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => void downloadBoth()}>
-                Download Both
+                <Download className="size-3.5" />
+                <span>Download</span>
               </Button>
             </div>
           </div>
 
-          <div className="img-outline relative aspect-video w-full overflow-hidden rounded-xl bg-[var(--elevated)]">
-            <img src={originalUrl} alt="Original" className="h-full w-full object-contain" />
+          <div className="img-outline overflow-hidden rounded-xl bg-[var(--elevated)]">
             <img
               src={result.enhanced_signed_url || result.enhanced_data_url}
-              alt="Enhanced"
-              className="pointer-events-none absolute inset-0 h-full w-full object-contain"
-              style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
-            />
-            <div
-              className="pointer-events-none absolute inset-y-0 w-px bg-white/90"
-              style={{ left: `${comparePos}%` }}
+              alt="Enhanced result"
+              className="mx-auto max-h-[520px] w-full object-contain"
             />
           </div>
-
-          <RangeSlider
-            label="Enhanced / Original"
-            value={comparePos}
-            onChange={setComparePos}
-            min={0}
-            max={100}
-            step={1}
-            size="sm"
-            showValue
-          />
         </Surface>
-      ) : originalUrl && !busy ? (
+      ) : selectedPreviewUrl ? (
         <Surface className="space-y-3 p-4">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="truncate text-sm font-medium">{filename}</h3>
-            <Button size="sm" variant="secondary" onClick={() => void downloadOriginal()}>
-              <Download className="h-3.5 w-3.5" />
-              Download original
-            </Button>
+            <p className="truncate font-mono text-xs font-medium text-[var(--ink)]" title={filename}>
+              {filename}
+            </p>
+            <span className="shrink-0 text-xs text-[var(--ink-subtle)]">
+              Tap AI to enhance
+            </span>
           </div>
-          <img
-            src={originalUrl}
-            alt="Original preview"
-            className="img-outline mx-auto max-h-80 rounded-xl object-contain"
-          />
+
+          <div className="img-outline relative overflow-hidden rounded-xl bg-[var(--elevated)]">
+            <img
+              src={selectedPreviewUrl}
+              alt={filename}
+              className={`mx-auto max-h-[480px] w-full object-contain transition-opacity duration-200 ${
+                busy ? 'opacity-45' : 'opacity-100'
+              }`}
+            />
+
+            {busy ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/25 text-white backdrop-blur-[2px]">
+                <Loader2 className="size-7 animate-spin" />
+                <span className="text-xs font-medium">Enhancing image…</span>
+              </div>
+            ) : null}
+
+            {/* Circular rounded AI action button at the bottom-right corner */}
+            <button
+              type="button"
+              onClick={() => void handleEnhance()}
+              disabled={busy}
+              aria-label="Enhance image with AI"
+              className="absolute bottom-3 right-3 flex size-12 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-[#09090b]/90 text-xs font-semibold tracking-tight text-white shadow-lg backdrop-blur-md transition-[transform,opacity,background-color] duration-150 hover:scale-105 hover:bg-[#09090b] active:scale-95 disabled:cursor-wait disabled:opacity-70"
+            >
+              {busy ? <Loader2 className="size-5 animate-spin" /> : 'AI'}
+            </button>
+          </div>
         </Surface>
       ) : null}
     </section>

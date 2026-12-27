@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" fill="none">
+  <rect width="1200" height="630" fill="#0a0a0b"/>
+  <rect x="72" y="72" width="1056" height="486" rx="28" fill="#121214" stroke="#27272a" stroke-width="2"/>
+  <rect x="132" y="168" width="64" height="64" rx="16" fill="#fafafa"/>
+  <path d="M164 184v24m0 0l-9-9m9 9l9-9M148 216h32" stroke="#09090b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="132" y="316" fill="#fafafa" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="72" font-weight="600" letter-spacing="-0.03em">InstaVault</text>
+  <text x="132" y="384" fill="#a1a1aa" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="32" font-weight="400">Save Instagram carousel images as separate files</text>
+  <text x="132" y="432" fill="#71717a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22">habits_01.jpg   habits_02.jpg   habits_03.jpg</text>
+</svg>

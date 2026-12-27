@@ -1,0 +1,20 @@
+User-agent: *
+Allow: /
+Allow: /downloader
+Allow: /about
+Allow: /privacy
+Allow: /terms
+Allow: /contact
+Disallow: /history
+Disallow: /saved
+Disallow: /settings
+Disallow: /login
+Disallow: /400
+Disallow: /403
+Disallow: /404
+Disallow: /429
+Disallow: /500
+Disallow: /503
+Disallow: /505
+
+Sitemap: https://instragramdownloaderfree.pages.dev/sitemap.xml

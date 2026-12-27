@@ -20,6 +20,7 @@ import {
   readJsonObject,
 } from "../_shared/http.ts";
 import { requireInstaVaultUser } from "../_shared/instavault.ts";
+import { clientIp, enforceRateLimit } from "../_shared/ratelimit.ts";
 
 type RetrievedItem = {
   index: number;
@@ -146,7 +147,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== "POST") return errorResponse(405, "method_not_allowed", origin);
 
   try {
-    await requireInstaVaultUser(req);
+    const ipLimit = await enforceRateLimit({
+      scope: "fetch-media:ip",
+      key: clientIp(req),
+      limit: 30,
+      windowSeconds: 60,
+      origin,
+    });
+    if (ipLimit) return ipLimit;
+
+    const user = await requireInstaVaultUser(req);
+    const uidLimit = await enforceRateLimit({
+      scope: "fetch-media:uid",
+      key: user.uid,
+      limit: 20,
+      windowSeconds: 60,
+      origin,
+    });
+    if (uidLimit) return uidLimit;
+
     const body = await readJsonObject(req);
     const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
     const parsed = parseInstagramShortcode(rawUrl);
@@ -170,7 +189,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         shortcode: parsed.shortcode,
         message: graphConfigured
           ? "This post is not accessible via your connected Instagram Graph API account. Instagram restricts programmatic downloading of third-party posts. You can upload owned/authorized images directly below."
-          : "Official Instagram Graph API access is not configured yet. Instagram does not permit downloading arbitrary third-party post links without authorization. You can still upload owned/authorized images below to rename, batch-download, and AI-enhance them.",
+          : "Official Instagram Graph API access is not configured yet. Instagram does not permit downloading arbitrary third-party post or Reel links without authorization. You can still upload owned or authorized images/media below to rename and batch-download them separately.",
       },
       { status: 422, origin },
     );

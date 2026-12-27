@@ -173,6 +173,14 @@ export async function fetchInstagramMedia(url: string): Promise<FetchMediaRespon
   });
   const data = await res.json().catch(() => null);
   if (res.ok && data?.ok) return data as FetchMediaResponse;
+  if (res.status === 429) {
+    const wait = typeof data?.retry_after_seconds === 'number' ? data.retry_after_seconds : 60;
+    return {
+      ok: false,
+      code: 'rate_limited',
+      message: `Too many requests. Please wait ${wait} seconds and try again.`,
+    };
+  }
   return {
     ok: false,
     code:
@@ -196,6 +204,9 @@ export async function listSavedMedia(): Promise<SavedMediaRecord[]> {
   });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.ok) {
+    if (res.status === 429) {
+      throw new Error('Too many requests. Please wait a moment and try again.');
+    }
     throw new Error(typeof data?.error === 'string' ? data.error : 'Unable to load saved media.');
   }
   return (data.items ?? []) as SavedMediaRecord[];
