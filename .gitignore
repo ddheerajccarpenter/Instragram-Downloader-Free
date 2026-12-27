@@ -25,3 +25,6 @@ coverage/
 .kotlin/
 .sql
 *.sql
+.wrangler/
+web/.wrangler/
+*.tsbuildinfo

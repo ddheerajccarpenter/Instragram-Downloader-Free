@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
   start?: ReactNode;
+  end?: ReactNode;
   clearable?: boolean;
   onClear?: () => void;
   inputSize?: 'md' | 'lg';
@@ -10,6 +11,7 @@ type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
 
 export function Input({
   start,
+  end,
   clearable = false,
   onClear,
   inputSize = 'md',
@@ -33,7 +35,7 @@ export function Input({
         value={value}
         className={`h-full min-w-0 flex-1 bg-transparent px-3 text-[16px] text-[var(--ink)] placeholder:text-[var(--ink-subtle)] focus:outline-none sm:text-sm ${
           start ? 'pl-2' : ''
-        } ${clearable && hasValue ? 'pr-9' : ''}`}
+        } ${clearable && hasValue && !end ? 'pr-9' : ''}`}
         {...rest}
       />
       {clearable && hasValue && onClear ? (
@@ -41,11 +43,12 @@ export function Input({
           type="button"
           onClick={onClear}
           aria-label="Clear input"
-          className="absolute right-2 flex h-6 w-6 items-center justify-center rounded-full text-[var(--ink-subtle)] transition-colors duration-150 hover:bg-[var(--elevated)] hover:text-[var(--ink)]"
+          className="mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-full text-[var(--ink-subtle)] transition-colors duration-150 hover:bg-[var(--elevated)] hover:text-[var(--ink)]"
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="size-3.5" />
         </button>
       ) : null}
+      {end ? <div className="flex shrink-0 items-center pr-1.5">{end}</div> : null}
     </div>
   );
 }

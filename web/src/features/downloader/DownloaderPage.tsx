@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  ClipboardPaste,
   Download,
   ImagePlus,
   Link2,
   Loader2,
+  Square,
   Tag,
   XCircle,
 } from 'lucide-react';
@@ -29,7 +32,7 @@ import { addLocalHistory } from '../../lib/localHistory';
 import { Seo } from '../../components/Seo';
 import { Surface } from '../../components/Surface';
 import { Input } from '../../components/Input';
-import { Checkbox } from '../../components/liquid-glass/controls/Checkbox';
+import { Skeleton } from '../../components/Skeleton';
 import { toast } from '../../components/liquid-glass/glass-toast';
 import { Button } from '../../components/Button';
 import { PageTransition } from '../../components/PageTransition';
@@ -38,7 +41,7 @@ const plural = new Intl.PluralRules('en-US');
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 export function DownloaderPage() {
-  const { user } = useAuth();
+  const { user, authReady } = useAuth();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
 
@@ -54,15 +57,20 @@ export function DownloaderPage() {
   >({});
   const [fetching, setFetching] = useState(false);
   const [downloadingAll, setDownloadingAll] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'info' | 'warn' | 'err' | 'ok'; text: string } | null>(
     null,
   );
 
+  const lastAutoFetchedRef = useRef<string | null>(null);
+  const abortBatchRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
-    const paramUrl = searchParams.get('url');
-    if (paramUrl) setUrlInput(paramUrl);
-  }, [searchParams]);
+    return () => {
+      abortBatchRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -89,6 +97,131 @@ export function DownloaderPage() {
   const handleRenameTitle = (nextTitle: string) => {
     setTitleInput(nextTitle);
     if (items.length > 0) setItems((prev) => applyNewFilenames(nextTitle, prev));
+  };
+
+  const runFetch = useCallback(
+    async (rawUrl: string) => {
+      setNotice(null);
+      const parsed = parseInstagramUrl(rawUrl);
+      if (!parsed.valid || !parsed.normalizedUrl || !parsed.shortcode) {
+        setNotice({ kind: 'err', text: 'Enter a valid Instagram post, carousel, or Reel link.' });
+        return;
+      }
+
+      lastAutoFetchedRef.current = parsed.normalizedUrl;
+      setFetching(true);
+      setItems([]);
+      setDownloadStates({});
+      setBatchProgress(null);
+
+      try {
+        if (!user) {
+          setSourceUrl(parsed.normalizedUrl);
+          setNotice({
+            kind: 'info',
+            text: 'Sign in with Google to check Instagram URLs via the official Instagram Graph API, or upload owned images below right now.',
+          });
+          return;
+        }
+        const res = await fetchInstagramMedia(parsed.normalizedUrl);
+        if (!res.ok) {
+          setSourceUrl(parsed.normalizedUrl);
+          setNotice({ kind: 'warn', text: res.message });
+          return;
+        }
+
+        const rawItems: MediaItem[] = res.items.map((item) => ({
+          id: crypto.randomUUID(),
+          index: item.index,
+          media_type: item.media_type,
+          url: item.url,
+          thumbnail_url: item.thumbnail_url,
+          extension: item.extension,
+          filename: '',
+        }));
+        const named = applyNewFilenames(res.title, rawItems, `Instagram_${res.shortcode}`);
+        setItems(named);
+        setSelectedIds(new Set(named.map((i) => i.id)));
+        setTitleInput(res.title);
+        setCaption(res.caption);
+        setSourceType('instagram_url');
+        setSourceUrl(parsed.normalizedUrl);
+        toast(
+          `Found ${named.length} ${plural.select(named.length) === 'one' ? 'item' : 'items'} ready to download`,
+        );
+
+        await createHistoryEntry({
+          user_id: user.uid,
+          source_url: parsed.normalizedUrl,
+          source_type: 'instagram_url',
+          title: res.title,
+          caption: res.caption,
+          media_count: named.length,
+          downloaded_count: 0,
+          status: 'fetched',
+          items: named.map((i) => ({ index: i.index, filename: i.filename, media_type: i.media_type })),
+        }).catch(() => {});
+        void queryClient.invalidateQueries({ queryKey: ['iv-history', user.uid] });
+      } catch (err) {
+        setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to fetch media.' });
+      } finally {
+        setFetching(false);
+      }
+    },
+    [user, queryClient],
+  );
+
+  // Sync URL query param & automatically fetch when redirected from Home paste or autofetch=1.
+  useEffect(() => {
+    const paramUrl = searchParams.get('url');
+    if (!paramUrl) return;
+    setUrlInput(paramUrl);
+    if (!authReady) return;
+    const parsed = parseInstagramUrl(paramUrl);
+    if (
+      searchParams.get('autofetch') === '1' &&
+      parsed.valid &&
+      parsed.normalizedUrl &&
+      lastAutoFetchedRef.current !== parsed.normalizedUrl
+    ) {
+      void runFetch(parsed.normalizedUrl);
+    }
+  }, [searchParams, authReady, runFetch]);
+
+  const handleFetchSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void runFetch(urlInput);
+  };
+
+  // Automatically fetch as soon as a valid Instagram link is pasted.
+  const handlePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = event.clipboardData.getData('text').trim();
+    const parsed = parseInstagramUrl(pasted);
+    if (parsed.valid && parsed.normalizedUrl) {
+      event.preventDefault();
+      setUrlInput(parsed.normalizedUrl);
+      if (parsed.normalizedUrl !== lastAutoFetchedRef.current || items.length === 0) {
+        void runFetch(parsed.normalizedUrl);
+      }
+    }
+  };
+
+  // One-tap Paste button (FastDL-style mobile UX using explicit user interaction).
+  const handleClipboardPaste = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) return;
+      const parsed = parseInstagramUrl(text);
+      if (parsed.valid && parsed.normalizedUrl) {
+        setUrlInput(parsed.normalizedUrl);
+        void runFetch(parsed.normalizedUrl);
+      } else {
+        setUrlInput(text);
+        setNotice({ kind: 'warn', text: 'Clipboard does not contain a valid Instagram link.' });
+      }
+    } catch {
+      setNotice({ kind: 'info', text: 'Clipboard permission denied — paste the link manually.' });
+    }
   };
 
   const ingestFiles = (rawFiles: File[]) => {
@@ -118,76 +251,11 @@ export function DownloaderPage() {
     setItems(named);
     setSelectedIds(new Set(named.map((i) => i.id)));
     setDownloadStates({});
+    setBatchProgress(null);
     setNotice(null);
     toast(
       `Loaded ${named.length} ${plural.select(named.length) === 'one' ? 'image' : 'images'}`,
     );
-  };
-
-  const handleFetch = async (event: FormEvent) => {
-    event.preventDefault();
-    setNotice(null);
-    const parsed = parseInstagramUrl(urlInput);
-    if (!parsed.valid || !parsed.normalizedUrl || !parsed.shortcode) {
-      setNotice({ kind: 'err', text: 'Enter a valid Instagram post, Reel, or TV URL.' });
-      return;
-    }
-
-    setFetching(true);
-    try {
-      if (!user) {
-        setSourceUrl(parsed.normalizedUrl);
-        setNotice({
-          kind: 'info',
-          text: 'Sign in with Google to query URLs via the official Instagram Graph API, or drop owned images below without signing in.',
-        });
-        return;
-      }
-      const res = await fetchInstagramMedia(parsed.normalizedUrl);
-      if (!res.ok) {
-        setSourceUrl(parsed.normalizedUrl);
-        setNotice({ kind: 'warn', text: res.message });
-        return;
-      }
-
-      const rawItems: MediaItem[] = res.items.map((item) => ({
-        id: crypto.randomUUID(),
-        index: item.index,
-        media_type: item.media_type,
-        url: item.url,
-        thumbnail_url: item.thumbnail_url,
-        extension: item.extension,
-        filename: '',
-      }));
-      const named = applyNewFilenames(res.title, rawItems, `Instagram_${res.shortcode}`);
-      setItems(named);
-      setSelectedIds(new Set(named.map((i) => i.id)));
-      setTitleInput(res.title);
-      setCaption(res.caption);
-      setSourceType('instagram_url');
-      setSourceUrl(parsed.normalizedUrl);
-      setDownloadStates({});
-      toast(
-        `Retrieved ${named.length} ${plural.select(named.length) === 'one' ? 'item' : 'items'}`,
-      );
-
-      await createHistoryEntry({
-        user_id: user.uid,
-        source_url: parsed.normalizedUrl,
-        source_type: 'instagram_url',
-        title: res.title,
-        caption: res.caption,
-        media_count: named.length,
-        downloaded_count: 0,
-        status: 'fetched',
-        items: named.map((i) => ({ index: i.index, filename: i.filename, media_type: i.media_type })),
-      }).catch(() => {});
-      void queryClient.invalidateQueries({ queryKey: ['iv-history', user.uid] });
-    } catch (err) {
-      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to fetch media.' });
-    } finally {
-      setFetching(false);
-    }
   };
 
   const handleUploadOwnedImages = (event: ChangeEvent<HTMLInputElement>) => {
@@ -227,30 +295,54 @@ export function DownloaderPage() {
     else setNotice({ kind: 'err', text: `Failed to download ${item.filename}: ${res.error}` });
   };
 
+  const handleStopBatch = () => {
+    abortBatchRef.current?.abort();
+    abortBatchRef.current = null;
+  };
+
   const handleDownloadAll = async () => {
     const selected = items.filter((i) => selectedIds.has(i.id));
     if (selected.length === 0) return;
 
+    const controller = new AbortController();
+    abortBatchRef.current = controller;
     setDownloadingAll(true);
+    setBatchProgress({ done: 0, total: selected.length });
     setNotice({
       kind: 'info',
-      text: `Downloading ${selected.length} separate ${plural.select(selected.length) === 'one' ? 'file' : 'files'} (no ZIP). Allow multiple downloads if prompted.`,
+      text: `Downloading ${selected.length} ${plural.select(selected.length) === 'one' ? 'file' : 'files'} one by one (no ZIP). Allow multiple downloads if prompted.`,
     });
 
     const results = await downloadAllSequentially(
       selected.map((i) => ({ id: i.id, url: i.url, filename: i.filename })),
-      (id, status, error) => setDownloadStates((prev) => ({ ...prev, [id]: { status, error } })),
-      400,
+      (id, status, error, stepIndex) => {
+        setDownloadStates((prev) => ({ ...prev, [id]: { status, error } }));
+        if (status === 'done' || status === 'failed') {
+          setBatchProgress({ done: stepIndex ?? 0, total: selected.length });
+        }
+      },
+      450,
+      controller.signal,
     );
 
     const okCount = results.filter((r) => r.status === 'done').length;
     const failCount = results.length - okCount;
-    if (failCount === 0) toast(`Downloaded ${okCount} separate files`);
-    else
+    const stopped = controller.signal.aborted;
+
+    if (stopped) {
+      setNotice({
+        kind: 'info',
+        text: `Stopped after ${okCount} of ${selected.length} downloads. Remaining items can be downloaded individually or resumed.`,
+      });
+    } else if (failCount === 0) {
+      toast(`Downloaded all ${okCount} files one by one`);
+      setNotice({ kind: 'ok', text: `Saved all ${okCount} separate files.` });
+    } else {
       setNotice({
         kind: 'warn',
-        text: `${okCount} downloaded, ${failCount} blocked or failed. Retry individually below.`,
+        text: `${okCount} downloaded, ${failCount} blocked or failed. Use each card's Download button to retry.`,
       });
+    }
 
     const entryPayload = {
       source_url: sourceUrl,
@@ -259,7 +351,7 @@ export function DownloaderPage() {
       caption,
       media_count: items.length,
       downloaded_count: okCount,
-      status: (failCount === 0 ? 'downloaded' : okCount > 0 ? 'partial' : 'failed') as
+      status: (failCount === 0 && !stopped ? 'downloaded' : okCount > 0 ? 'partial' : 'failed') as
         | 'downloaded'
         | 'partial'
         | 'failed',
@@ -271,14 +363,15 @@ export function DownloaderPage() {
       })),
     };
 
-    if (user && items.length > 0) {
+    if (user && items.length > 0 && okCount > 0) {
       await createHistoryEntry({ user_id: user.uid, ...entryPayload }).catch(() => {});
       void queryClient.invalidateQueries({ queryKey: ['iv-history', user.uid] });
-    } else if (items.length > 0) {
+    } else if (items.length > 0 && okCount > 0) {
       addLocalHistory(entryPayload);
       void queryClient.invalidateQueries({ queryKey: ['iv-history', 'local'] });
     }
 
+    abortBatchRef.current = null;
     setDownloadingAll(false);
   };
 
@@ -289,21 +382,37 @@ export function DownloaderPage() {
         <div>
           <h1 className="text-balance text-xl font-semibold">Downloader</h1>
           <p className="mt-1 text-pretty text-sm text-[var(--ink-muted)]">
-            Fetch authorized Instagram media or drop owned carousel images to rename and download separately.
+            Paste an Instagram link to auto-fetch. Download any single image or save all slides one by one.
           </p>
         </div>
 
         <Surface className="space-y-4 p-4 sm:p-5">
-          <form onSubmit={(e) => void handleFetch(e)} className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <form onSubmit={handleFetchSubmit} className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
               <Input
                 type="url"
                 inputSize="lg"
                 clearable
-                onClear={() => setUrlInput('')}
+                onClear={() => {
+                  setUrlInput('');
+                  lastAutoFetchedRef.current = null;
+                }}
                 start={<Link2 className="size-4" />}
+                end={
+                  !urlInput ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleClipboardPaste()}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--elevated)] px-2.5 text-xs font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--border)]"
+                    >
+                      <ClipboardPaste className="size-3.5" />
+                      <span>Paste</span>
+                    </button>
+                  ) : null
+                }
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
+                onPaste={handlePaste}
                 enterKeyHint="go"
                 placeholder="Paste Instagram post, carousel, or Reel link"
                 aria-label="Instagram URL"
@@ -337,7 +446,7 @@ export function DownloaderPage() {
                 Drop owned images here or click to browse
               </span>
               <span className="text-xs text-[var(--ink-subtle)]">
-                PNG, JPEG, or WebP · separate numbered downloads
+                Select up to 20+ PNG, JPEG, or WebP files for separate numbered downloads
               </span>
               <input
                 type="file"
@@ -350,6 +459,20 @@ export function DownloaderPage() {
           </details>
         </Surface>
 
+        {fetching ? (
+          <div role="status" aria-label="Fetching media" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <Surface key={i} className="overflow-hidden">
+                <Skeleton className="aspect-[4/5] w-full rounded-none" />
+                <div className="space-y-2 p-3">
+                  <Skeleton className="h-3 w-3/4" />
+                  <Skeleton className="h-8 w-full rounded-full" />
+                </div>
+              </Surface>
+            ))}
+          </div>
+        ) : null}
+
         {notice ? (
           <Surface
             variant="subtle"
@@ -357,12 +480,14 @@ export function DownloaderPage() {
             className="flex items-start gap-2.5 px-4 py-3 text-xs text-[var(--ink-muted)]"
           >
             <AlertCircle
-              className={`mt-0.5 h-4 w-4 shrink-0 ${
+              className={`mt-0.5 size-4 shrink-0 ${
                 notice.kind === 'err'
                   ? 'text-[var(--danger)]'
                   : notice.kind === 'warn'
                     ? 'text-[var(--warn)]'
-                    : 'text-[var(--ink-subtle)]'
+                    : notice.kind === 'ok'
+                      ? 'text-[var(--ok)]'
+                      : 'text-[var(--ink-subtle)]'
               }`}
             />
             <span className="min-w-0 break-words">{notice.text}</span>
@@ -371,47 +496,82 @@ export function DownloaderPage() {
 
         {items.length > 0 ? (
           <div className="space-y-4">
-            <Surface className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0 flex-1">
-                <Input
-                  clearable
-                  onClear={() => handleRenameTitle('')}
-                  start={<Tag className="h-4 w-4" />}
-                  value={titleInput}
-                  onChange={(e) => handleRenameTitle(e.target.value)}
-                  placeholder="Title for smart filenames"
-                  aria-label="Smart filename title"
-                />
+            <Surface className="space-y-3 p-4">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0 flex-1">
+                  <Input
+                    clearable
+                    onClear={() => handleRenameTitle('')}
+                    start={<Tag className="size-4" />}
+                    value={titleInput}
+                    onChange={(e) => handleRenameTitle(e.target.value)}
+                    placeholder="Title for smart filenames"
+                    aria-label="Smart filename title"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="secondary" disabled={downloadingAll} onClick={toggleSelectAll}>
+                    {allSelected ? 'Deselect all' : `Select all (${items.length})`}
+                  </Button>
+                  {downloadingAll ? (
+                    <Button size="sm" variant="danger" onClick={handleStopBatch}>
+                      <Square className="size-3.5" />
+                      <span>
+                        Stop ({batchProgress?.done ?? 0}/{batchProgress?.total ?? selectedIds.size})
+                      </span>
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={selectedIds.size === 0}
+                      onClick={() => void handleDownloadAll()}
+                    >
+                      <Download className="size-3.5" />
+                      <span>
+                        {items.length > 1
+                          ? `Download all one by one (${selectedIds.size})`
+                          : 'Download image'}
+                      </span>
+                    </Button>
+                  )}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="secondary" onClick={toggleSelectAll}>
-                  {allSelected ? 'Deselect all' : `Select all (${items.length})`}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={selectedIds.size === 0 || downloadingAll}
-                  onClick={() => void handleDownloadAll()}
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>
-                    {downloadingAll ? 'Downloading...' : `Download All (${selectedIds.size})`}
-                  </span>
-                </Button>
-              </div>
+              {batchProgress ? (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] tabular-nums text-[var(--ink-subtle)]">
+                    <span>
+                      {downloadingAll
+                        ? `Downloading ${batchProgress.done} of ${batchProgress.total}…`
+                        : `Completed ${batchProgress.done} of ${batchProgress.total}`}
+                    </span>
+                    <span>{Math.round((batchProgress.done / Math.max(1, batchProgress.total)) * 100)}%</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--elevated)]">
+                    <motion.div
+                      className="h-full bg-[var(--ink)]"
+                      animate={{
+                        width: `${Math.min(100, (batchProgress.done / Math.max(1, batchProgress.total)) * 100)}%`,
+                      }}
+                      transition={{ duration: 0.2, ease: EASE_OUT }}
+                    />
+                  </div>
+                </div>
+              ) : null}
             </Surface>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {items.map((item, idx) => {
                 const selected = selectedIds.has(item.id);
                 const dl = downloadStates[item.id];
                 return (
                   <motion.div
                     key={item.id}
-                    initial={{ opacity: 0, y: 8 }}
+                    initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.2, delay: Math.min(idx * 0.04, 0.24), ease: EASE_OUT }}
+                    transition={{ duration: 0.18, delay: Math.min(idx * 0.025, 0.25), ease: EASE_OUT }}
                   >
                     <Surface
                       className={`flex h-full flex-col overflow-hidden ${
@@ -424,40 +584,50 @@ export function DownloaderPage() {
                             src={item.url}
                             poster={item.thumbnail_url}
                             controls
-                            className="h-full w-full object-contain"
+                            className="size-full object-contain"
                           />
                         ) : (
                           <img
                             src={item.thumbnail_url || item.url}
                             alt={`Slide ${item.index}`}
-                            className="h-full w-full object-contain"
+                            className="size-full object-contain"
                           />
                         )}
-                        <div className="absolute left-2.5 top-2.5 flex items-center gap-2 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm">
-                          <Checkbox
-                            checked={selected}
-                            onChange={(checked) => toggleSelect(item.id, checked)}
-                            shape="circle"
-                            size="sm"
-                          />
-                          <span>
-                            {String(item.index).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={selected}
+                          aria-label={`Select slide ${item.index} of ${items.length}`}
+                          onClick={() => toggleSelect(item.id, !selected)}
+                          className="absolute left-2 top-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-black/65 px-2 py-1 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm transition-colors duration-150 hover:bg-black/80"
+                        >
+                          <span
+                            className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 ${
+                              selected
+                                ? 'border-[var(--focus)] bg-[var(--focus)] text-white'
+                                : 'border-white/60 bg-transparent'
+                            }`}
+                          >
+                            {selected ? <Check className="size-2.5" strokeWidth={3} /> : null}
                           </span>
-                        </div>
+                          <span>
+                            {String(item.index).padStart(2, '0')}/{String(items.length).padStart(2, '0')}
+                          </span>
+                        </button>
                         {dl?.status === 'done' ? (
-                          <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-[var(--ok)] px-2 py-0.5 text-[10px] font-medium text-white">
-                            <CheckCircle2 className="h-3 w-3" />
+                          <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-[var(--ok)] px-2 py-0.5 text-[10px] font-medium text-white">
+                            <CheckCircle2 className="size-3" />
                             Saved
                           </span>
                         ) : dl?.status === 'failed' ? (
-                          <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-[var(--danger)] px-2 py-0.5 text-[10px] font-medium text-white">
-                            <XCircle className="h-3 w-3" />
+                          <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-[var(--danger)] px-2 py-0.5 text-[10px] font-medium text-white">
+                            <XCircle className="size-3" />
                             Retry
                           </span>
                         ) : null}
                       </div>
 
-                      <div className="flex flex-1 flex-col justify-between gap-3 p-3.5">
+                      <div className="flex flex-1 flex-col justify-between gap-2.5 p-3">
                         <div className="min-w-0">
                           <p
                             className="truncate font-mono text-[11px] font-medium text-[var(--ink)]"
@@ -478,7 +648,7 @@ export function DownloaderPage() {
                           disabled={dl?.status === 'downloading'}
                           onClick={() => void handleDownloadOne(item)}
                         >
-                          <Download className="h-3.5 w-3.5" />
+                          <Download className="size-3.5" />
                           <span>{dl?.status === 'downloading' ? 'Saving...' : 'Download'}</span>
                         </Button>
                       </div>

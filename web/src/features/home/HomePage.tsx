@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Download, History, Link2, Upload } from 'lucide-react';
+import { ArrowRight, ClipboardPaste, Download, History, Link2, Upload } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { listHistory } from '../../services/instavault';
 import { readLocalHistory } from '../../lib/localHistory';
+import { parseInstagramUrl } from '../../lib/instagram';
 import { Seo } from '../../components/Seo';
 import { Surface } from '../../components/Surface';
 import { Input } from '../../components/Input';
@@ -35,7 +36,23 @@ export function HomePage() {
     event.preventDefault();
     const trimmed = url.trim();
     if (!trimmed) return;
-    navigate(`/downloader?url=${encodeURIComponent(trimmed)}`);
+    navigate(`/downloader?url=${encodeURIComponent(trimmed)}&autofetch=1`);
+  };
+
+  const handleClipboardPaste = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) return;
+      const parsed = parseInstagramUrl(text);
+      if (parsed.valid && parsed.normalizedUrl) {
+        setUrl(parsed.normalizedUrl);
+        navigate(`/downloader?url=${encodeURIComponent(parsed.normalizedUrl)}&autofetch=1`);
+      } else {
+        setUrl(text);
+      }
+    } catch {
+      // Clipboard permission denied — user can paste manually into the input.
+    }
   };
 
   return (
@@ -50,16 +67,48 @@ export function HomePage() {
             Download Instagram carousel images as separate files with clean, numbered names. No account required for local use.
           </p>
 
-          <form onSubmit={handleGo} className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="mt-4 flex flex-wrap gap-1.5 text-[11px] font-medium text-[var(--ink-subtle)]">
+            {['Photo', 'Carousel (up to 50)', 'Reel', 'Video'].map((label) => (
+              <span
+                key={label}
+                className="rounded-md border border-[var(--border)] bg-[var(--elevated)] px-2 py-0.5"
+              >
+                {label}
+              </span>
+            ))}
+          </div>
+
+          <form onSubmit={handleGo} className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
               <Input
                 type="url"
                 inputSize="lg"
                 clearable
                 onClear={() => setUrl('')}
-                start={<Link2 className="h-4 w-4" />}
+                start={<Link2 className="size-4" />}
+                end={
+                  !url ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleClipboardPaste()}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--elevated)] px-2.5 text-xs font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--border)]"
+                    >
+                      <ClipboardPaste className="size-3.5" />
+                      <span>Paste</span>
+                    </button>
+                  ) : null
+                }
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData.getData('text').trim();
+                  const parsed = parseInstagramUrl(pasted);
+                  if (parsed.valid && parsed.normalizedUrl) {
+                    e.preventDefault();
+                    setUrl(parsed.normalizedUrl);
+                    navigate(`/downloader?url=${encodeURIComponent(parsed.normalizedUrl)}&autofetch=1`);
+                  }
+                }}
                 enterKeyHint="go"
                 placeholder="https://www.instagram.com/p/..."
                 aria-label="Instagram post URL"
@@ -142,21 +191,24 @@ export function HomePage() {
 
         <section className="grid gap-4 border-t border-[var(--border)] pt-6 sm:grid-cols-3">
           <div>
-            <h2 className="text-sm font-medium text-[var(--ink)]">Separate files, no ZIP</h2>
+            <p className="font-mono text-[11px] tabular-nums text-[var(--ink-subtle)]">01</p>
+            <h2 className="mt-1 text-sm font-medium text-[var(--ink)]">Copy link</h2>
             <p className="mt-1 text-pretty text-xs leading-relaxed text-[var(--ink-muted)]">
-              Each carousel slide saves as its own image file so you can open, share, and sort them directly.
+              Copy an Instagram post, carousel, or Reel link from the app or your browser.
             </p>
           </div>
           <div>
-            <h2 className="text-sm font-medium text-[var(--ink)]">Clean numbered names</h2>
+            <p className="font-mono text-[11px] tabular-nums text-[var(--ink-subtle)]">02</p>
+            <h2 className="mt-1 text-sm font-medium text-[var(--ink)]">Paste to auto-fetch</h2>
             <p className="mt-1 text-pretty text-xs leading-relaxed text-[var(--ink-muted)]">
-              Titles turn into readable filenames like <code className="font-mono">morning_habits_01.jpg</code> without duplicates.
+              Tap Paste or press Ctrl+V. InstaVault detects all slides and previews them right away.
             </p>
           </div>
           <div>
-            <h2 className="text-sm font-medium text-[var(--ink)]">Local-first privacy</h2>
+            <p className="font-mono text-[11px] tabular-nums text-[var(--ink-subtle)]">03</p>
+            <h2 className="mt-1 text-sm font-medium text-[var(--ink)]">Save one by one</h2>
             <p className="mt-1 text-pretty text-xs leading-relaxed text-[var(--ink-muted)]">
-              Use everything locally without signing up. Google sign-in is optional for synced cloud history.
+              Download any single slide or save all slides individually with clean numbered names — no ZIP.
             </p>
           </div>
         </section>
