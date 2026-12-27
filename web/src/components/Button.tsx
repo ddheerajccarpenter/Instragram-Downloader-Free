@@ -1,39 +1,47 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from 'react';
+import { GlassButton } from './liquid-glass/glass-button';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 type Size = 'sm' | 'md';
 
+type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'color'> & {
+  variant?: Variant;
+  size?: Size;
+  asChild?: boolean;
+  children: ReactNode;
+};
+
 const variantClasses: Record<Variant, string> = {
-  primary: 'bg-[var(--accent)] text-[var(--accent-fg)] border border-transparent hover:opacity-90 disabled:opacity-45',
-  secondary: 'bg-[var(--surface)] text-[var(--ink)] border border-[var(--border)] hover-surface disabled:opacity-45',
-  ghost: 'bg-transparent text-[var(--ink-muted)] border border-transparent hover:text-[var(--ink)] hover-surface disabled:opacity-45',
-  danger: 'bg-[var(--danger-bg)] text-[var(--danger)] border border-[var(--danger)]/25 hover:opacity-90 disabled:opacity-45',
+  primary: 'bg-[#09090b] font-medium text-white dark:bg-[#fafafa] dark:text-[#09090b]',
+  secondary: 'font-medium text-[var(--ink)]',
+  ghost: 'font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]',
+  danger: 'bg-[#b91c1c] font-medium text-white dark:bg-[#dc2626] dark:text-white',
 };
 
-const sizeClasses: Record<Size, string> = {
-  sm: 'h-8 px-2.5 text-xs gap-1.5 rounded-[6px]',
-  md: 'h-9 px-3.5 text-sm gap-2 rounded-[6px]',
-};
-
+/**
+ * Selective Liquid Glass button wrapper used consistently for actions.
+ */
 export function Button({
   variant = 'secondary',
   size = 'md',
+  asChild = false,
   className = '',
   type = 'button',
+  onClick,
   children,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: Variant;
-  size?: Size;
-  children: ReactNode;
-}) {
+}: ButtonProps) {
   return (
-    <button
+    <GlassButton
+      asChild={asChild}
       type={type}
-      className={`press-scale inline-flex items-center justify-center font-medium select-none cursor-pointer disabled:cursor-not-allowed ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
+      size={size === 'sm' ? 'sm' : 'md'}
+      material={variant === 'primary' || variant === 'danger' ? 'tinted' : 'clear'}
+      className={`select-none cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${variantClasses[variant]} ${className}`}
+      onClick={onClick ? (event) => onClick(event as unknown as MouseEvent<HTMLButtonElement>) : undefined}
       {...rest}
     >
       {children}
-    </button>
+    </GlassButton>
   );
 }

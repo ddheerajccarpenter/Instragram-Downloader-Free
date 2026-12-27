@@ -1,13 +1,17 @@
-// InstaVault — Gemini AI Image Enhancement Edge Function (normal user feature).
+// InstaVault — OpenAI AI Image Enhancement Edge Function.
+//
+// Authorization (STRICT, server-side only):
+//   - Requires valid Firebase ID token.
+//   - Verifies `public.instavault_check_enhancer_access` using service_role:
+//       * `private.instavault_admins` verified email (admin only), OR
+//       * verified active paid entitlement (`ai_enhancer`) in
+//         `public.instavault_entitlements` (for future Cashfree billing).
+//   - Every other user receives HTTP 403 `forbidden`.
 //
 // Security:
-//   - Requires valid Firebase ID token (+ optional email allowlist).
-//   - Reads `GEMINI_API_KEY` strictly server-side from Deno.env.
-//   - Sends `GEMINI_API_KEY` via `x-goog-api-key` header (never URL query param).
+//   - Reads `OPENAI_API_KEY` strictly server-side from Deno.env.
+//   - Never exposes API keys or image bytes in logs or responses.
 //   - Validates uploaded image by magic bytes (PNG/JPEG/WebP, max 10 MB).
-//   - Never overwrites the original image; optionally stores both privately in
-//     `instavault-media` when `save_to_cloud=true`.
-//   - Never logs image bytes or API keys.
 
 import {
   HttpError,
@@ -23,17 +27,8 @@ import { MAX_SOURCE_BYTES, detectImage } from "../_shared/images.ts";
 import { storageSign, storageUpload } from "../_shared/storage.ts";
 import { supaConfig } from "../_shared/supa.ts";
 
-const DEFAULT_MODEL = "gemini-3-pro-image-preview";
+const DEFAULT_MODEL = "gpt-image-2";
 const SIGNED_URL_TTL_SECONDS = 300;
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
 
 function base64ToBytes(b64: string): Uint8Array {
   const binary = atob(b64);
@@ -42,12 +37,22 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
-function buildEnhancementPrompt(targetResolution: "2K" | "4K"): string {
+function buildEnhancementPrompt(targetQuality: "high" | "medium"): string {
   return [
-    `Upscale and sharpen this image to crisp ${targetResolution} clarity while strictly preserving the exact original composition, colors, and content.`,
+    targetQuality === "high"
+      ? "Restore and upscale this image to maximum crisp high-resolution clarity while preserving exact original composition, colors, and layout."
+      : "Enhance and sharpen this image to clean, crisp clarity while preserving exact original composition, colors, and layout.",
     "CRITICAL FOR EDUCATIONAL CONTENT: Do NOT alter, rewrite, fabricate, hallucinate, or distort any text, letters, numbers, labels, symbols, arrows, axes, diagrams, or chart data.",
-    "Only reduce compression artifacts, improve edge sharpness, and clean background noise. Keep every word and number faithful to the source image.",
+    "Only reduce compression artifacts, improve edge sharpness, and clean background noise. Keep every single word, digit, and line faithful to the source image.",
   ].join(" ");
+}
+
+function pickSize(width: number | null, height: number | null): string {
+  if (!width || !height || width <= 0 || height <= 0) return "auto";
+  const ratio = width / height;
+  if (ratio > 1.25) return "1536x1024";
+  if (ratio < 0.8) return "1024x1536";
+  return "1024x1024";
 }
 
 function safeFilename(input: string, fallbackExt: string): string {
@@ -68,10 +73,30 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   try {
     const user = await requireInstaVaultUser(req);
+    const { url: supaUrl, serviceKey } = supaConfig();
 
-    const apiKey = env("GEMINI_API_KEY").trim();
+    // STRICT server-side authorization: admin OR verified Cashfree entitlement only.
+    const accessRes = await fetch(`${supaUrl}/rest/v1/rpc/instavault_check_enhancer_access`, {
+      method: "POST",
+      headers: restHeaders(serviceKey),
+      body: JSON.stringify({
+        p_uid: user.uid,
+        p_email: user.email ?? "",
+        p_email_verified: Boolean(user.emailVerified),
+      }),
+    });
+    if (!accessRes.ok) {
+      console.error(`enhancer access check failed: http_${accessRes.status}`);
+      throw new HttpError(502, "authorization_check_failed");
+    }
+    const access = (await accessRes.json().catch(() => null)) as { allowed?: boolean } | null;
+    if (access?.allowed !== true) {
+      throw new HttpError(403, "forbidden");
+    }
+
+    const apiKey = env("OPENAI_API_KEY").trim();
     if (!apiKey) {
-      throw new HttpError(503, "gemini_not_configured");
+      throw new HttpError(503, "openai_not_configured");
     }
 
     const contentType = req.headers.get("content-type") ?? "";
@@ -93,79 +118,72 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (!info) throw new HttpError(415, "unsupported_image");
 
     const resolutionRaw = String(form.get("resolution") ?? "2K").toUpperCase();
-    const targetResolution: "2K" | "4K" = resolutionRaw === "4K" ? "4K" : "2K";
+    const targetQuality: "high" | "medium" = resolutionRaw === "4K" ? "high" : "medium";
+    const resolutionLabel = resolutionRaw === "4K" ? "4K" : "2K";
     const saveToCloud = String(form.get("save_to_cloud") ?? "false").toLowerCase() === "true";
-    const originalFilename = safeFilename(String(form.get("filename") ?? file.name ?? "image"), "jpg");
+    const originalFilename = safeFilename(String(form.get("filename") ?? file.name ?? "image"), "png");
 
-    const model = env("GEMINI_IMAGE_MODEL", DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-    const endpoint =
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const model = env("OPENAI_IMAGE_MODEL", DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+    const size = pickSize(info.width, info.height);
 
-    const geminiRes = await fetch(endpoint, {
+    const openAiForm = new FormData();
+    openAiForm.append("model", model);
+    openAiForm.append("prompt", buildEnhancementPrompt(targetQuality));
+    openAiForm.append("quality", targetQuality);
+    openAiForm.append("size", size);
+    openAiForm.append("output_format", "png");
+    openAiForm.append(
+      "image",
+      new Blob([sourceBytes as Uint8Array<ArrayBuffer>], { type: info.mime }),
+      originalFilename,
+    );
+
+    const aiRes = await fetch("https://api.openai.com/v1/images/edits", {
       method: "POST",
       headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
+        Authorization: `Bearer ${apiKey}`,
       },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              { text: buildEnhancementPrompt(targetResolution) },
-              {
-                inline_data: {
-                  mime_type: info.mime,
-                  data: bytesToBase64(sourceBytes),
-                },
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          responseModalities: ["IMAGE", "TEXT"],
-          imageConfig: {
-            imageSize: targetResolution,
-          },
-        },
-      }),
+      body: openAiForm,
     });
 
-    if (!geminiRes.ok) {
-      console.error(`gemini enhance failed: http_${geminiRes.status}`);
-      throw new HttpError(geminiRes.status === 429 ? 429 : 502, "gemini_request_failed");
+    if (!aiRes.ok) {
+      console.error(`openai enhance failed: http_${aiRes.status}`);
+      throw new HttpError(aiRes.status === 429 ? 429 : 502, "openai_request_failed");
     }
 
-    const geminiJson = await geminiRes.json().catch(() => null) as {
-      candidates?: Array<{
-        content?: {
-          parts?: Array<{
-            inlineData?: { mimeType?: string; data?: string };
-            inline_data?: { mime_type?: string; data?: string };
-          }>;
-        };
-      }>;
+    const aiJson = (await aiRes.json().catch(() => null)) as {
+      data?: Array<{ b64_json?: string; url?: string }>;
     } | null;
 
-    const parts = geminiJson?.candidates?.[0]?.content?.parts ?? [];
-    const imagePart = parts.find((p) => p.inlineData?.data || p.inline_data?.data);
-    const enhancedB64 = imagePart?.inlineData?.data ?? imagePart?.inline_data?.data ?? null;
-    if (!enhancedB64) {
-      throw new HttpError(502, "gemini_no_image_returned");
+    const first = aiJson?.data?.[0];
+    let enhancedBytes: Uint8Array | null = null;
+    let enhancedB64: string | null = first?.b64_json ?? null;
+
+    if (enhancedB64) {
+      enhancedBytes = base64ToBytes(enhancedB64);
+    } else if (first?.url && first.url.startsWith("https://")) {
+      const dl = await fetch(first.url);
+      if (dl.ok) {
+        enhancedBytes = new Uint8Array(await dl.arrayBuffer());
+        let binary = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < enhancedBytes.length; i += chunk) {
+          binary += String.fromCharCode(...enhancedBytes.subarray(i, i + chunk));
+        }
+        enhancedB64 = btoa(binary);
+      }
     }
 
-    const enhancedBytes = base64ToBytes(enhancedB64);
-    const enhancedInfo = detectImage(enhancedBytes);
-    const enhancedMime =
-      enhancedInfo?.mime ??
-      imagePart?.inlineData?.mimeType ??
-      imagePart?.inline_data?.mime_type ??
-      "image/png";
+    if (!enhancedBytes || !enhancedB64) {
+      throw new HttpError(502, "openai_no_image_returned");
+    }
 
+    const enhancedInfo = detectImage(enhancedBytes);
+    const enhancedMime = enhancedInfo?.mime ?? "image/png";
     const enhancedExt =
       enhancedMime === "image/jpeg" ? "jpg" : enhancedMime === "image/webp" ? "webp" : "png";
     const baseName = originalFilename.replace(/\.[^.]+$/, "");
-    const enhancedFilename = `${baseName}_enhanced_${targetResolution.toLowerCase()}.${enhancedExt}`;
+    const enhancedFilename = `${baseName}_enhanced_${resolutionLabel.toLowerCase()}.${enhancedExt}`;
 
     let savedOriginalId: string | null = null;
     let savedEnhancedId: string | null = null;
@@ -173,8 +191,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     let enhancedUrl: string | null = null;
 
     if (saveToCloud) {
-      const { url, serviceKey } = supaConfig();
-      await ensureProfile(url, serviceKey, user);
+      await ensureProfile(supaUrl, serviceKey, user);
 
       const jobId = crypto.randomUUID();
       const origPath = `${user.uid}/${jobId}/original`;
@@ -185,7 +202,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         storageUpload(enhPath, enhancedBytes, enhancedMime),
       ]);
 
-      const origInsert = await fetch(`${url}/rest/v1/instavault_saved_media`, {
+      const origInsert = await fetch(`${supaUrl}/rest/v1/instavault_saved_media`, {
         method: "POST",
         headers: restHeaders(serviceKey, { Prefer: "return=representation" }),
         body: JSON.stringify({
@@ -204,7 +221,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         savedOriginalId = rows?.[0]?.id ?? null;
       }
 
-      const enhInsert = await fetch(`${url}/rest/v1/instavault_saved_media`, {
+      const enhInsert = await fetch(`${supaUrl}/rest/v1/instavault_saved_media`, {
         method: "POST",
         headers: restHeaders(serviceKey, { Prefer: "return=representation" }),
         body: JSON.stringify({
@@ -234,7 +251,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       {
         ok: true,
         model,
-        resolution: targetResolution,
+        resolution: resolutionLabel,
         enhanced_filename: enhancedFilename,
         enhanced_mime: enhancedMime,
         enhanced_width: enhancedInfo?.width ?? null,
@@ -247,7 +264,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         original_signed_url: originalUrl,
         enhanced_signed_url: enhancedUrl,
         warning:
-          "AI upscaling can reconstruct or slightly alter small text, numbers, labels, charts, and diagrams. Always compare against the original image.",
+          "AI enhancement can reconstruct or slightly alter small text, numbers, labels, charts, and diagrams. Always compare against the original image.",
       },
       { origin },
     );

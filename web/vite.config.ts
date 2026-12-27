@@ -2,9 +2,15 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import path from 'node:path';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
   // Support both VITE_* and existing NEXT_PUBLIC_* keys from web/.env.local
   envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
   build: {

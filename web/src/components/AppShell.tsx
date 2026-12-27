@@ -1,4 +1,5 @@
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Download,
   FolderOpen,
@@ -8,113 +9,147 @@ import {
   LogOut,
   Moon,
   Settings,
-  Sparkles,
   Sun,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
 import { usePwaInstall } from '../hooks/usePwaInstall';
+import { GlassTabBar, type GlassTabBarItem } from './liquid-glass/glass-tab-bar';
 import { Button } from './Button';
+import { Skeleton } from './Skeleton';
 
-const NAV = [
-  { to: '/', label: 'Home', icon: Home, end: true },
-  { to: '/downloader', label: 'Downloader', icon: Download, end: false },
-  { to: '/enhance', label: 'Enhance', icon: Sparkles, end: false },
-  { to: '/history', label: 'History', icon: History, end: false },
-  { to: '/saved', label: 'Saved', icon: FolderOpen, end: false },
-  { to: '/settings', label: 'Settings', icon: Settings, end: false },
+type TabRoute = 'home' | 'downloader' | 'history' | 'saved' | 'settings';
+
+const TAB_PATHS: Record<TabRoute, string> = {
+  home: '/',
+  downloader: '/downloader',
+  history: '/history',
+  saved: '/saved',
+  settings: '/settings',
+};
+
+const TABS: readonly GlassTabBarItem<TabRoute>[] = [
+  { value: 'home', label: 'Home', icon: <Home strokeWidth={1.75} /> },
+  { value: 'downloader', label: 'Fetch', icon: <Download strokeWidth={1.75} /> },
+  { value: 'history', label: 'History', icon: <History strokeWidth={1.75} /> },
+  { value: 'saved', label: 'Saved', icon: <FolderOpen strokeWidth={1.75} /> },
+  { value: 'settings', label: 'Settings', icon: <Settings strokeWidth={1.75} /> },
 ];
 
+function pathToTab(pathname: string): TabRoute {
+  if (pathname.startsWith('/downloader')) return 'downloader';
+  if (pathname.startsWith('/history')) return 'history';
+  if (pathname.startsWith('/saved')) return 'saved';
+  if (pathname.startsWith('/settings')) return 'settings';
+  return 'home';
+}
+
 export function AppShell() {
-  const { user, signOut } = useAuth();
+  const { user, authReady, signOut } = useAuth();
   const { theme, toggle } = useTheme();
   const { canInstall, promptInstall } = usePwaInstall();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const activeTab = pathToTab(location.pathname);
+  const displayName = user?.displayName?.trim() || user?.email?.split('@')[0] || 'Account';
+  const initial = displayName.charAt(0).toUpperCase();
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      <header className="sticky top-0 z-30 border-b bg-[var(--bg)]/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-          <div className="flex items-center gap-5">
-            <NavLink to="/" className="flex items-center gap-2 text-sm font-semibold tracking-tight">
-              <img src="/icons/icon.svg" alt="" className="h-6 w-6 rounded-[6px]" />
-              <span>InstaVault</span>
-            </NavLink>
-            <nav aria-label="Main navigation" className="hidden items-center gap-0.5 md:flex">
-              {NAV.map(({ to, label, icon: Icon, end }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  end={end}
-                  className={({ isActive }) =>
-                    `inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-xs font-medium transition-colors duration-150 ${
-                      isActive
-                        ? 'bg-[var(--elevated)] text-[var(--ink)]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)] hover-surface'
-                    }`
-                  }
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{label}</span>
-                </NavLink>
-              ))}
-            </nav>
-          </div>
+    <div className="min-h-[100dvh] text-[var(--ink)]">
+      {/* Quiet minimal header — Liquid Glass reserved strictly for buttons and the bottom dock */}
+      <header
+        className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/85 backdrop-blur-md"
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+      >
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-3 sm:px-4">
+          <Link to="/" className="flex shrink-0 items-center gap-2 text-sm font-semibold tracking-tight">
+            <img src="/icons/icon.svg" alt="" className="h-6 w-6 rounded-[7px]" />
+            <span>InstaVault</span>
+          </Link>
 
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             {canInstall ? (
               <Button size="sm" variant="secondary" onClick={() => void promptInstall()}>
-                Install
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Install</span>
               </Button>
             ) : null}
+
             <Button
               variant="ghost"
               size="sm"
+              className="px-2.5"
               onClick={toggle}
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </Button>
-            {user ? (
-              <Button variant="ghost" size="sm" onClick={() => void signOut()} aria-label="Sign out">
-                <LogOut className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Sign out</span>
-              </Button>
+
+            {!authReady ? (
+              <Skeleton className="h-8 w-20 rounded-full" />
+            ) : user ? (
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Link
+                  to="/settings"
+                  className="flex min-w-0 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] py-1 pl-1 pr-2.5 text-xs font-medium text-[var(--ink)] transition-colors duration-150 hover:bg-[var(--elevated)]"
+                >
+                  {user.photoURL && !avatarFailed ? (
+                    <img
+                      src={user.photoURL}
+                      alt=""
+                      onError={() => setAvatarFailed(true)}
+                      className="img-outline h-6 w-6 shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--elevated)] text-[11px] font-semibold">
+                      {initial}
+                    </span>
+                  )}
+                  <span className="hidden max-w-[120px] truncate sm:inline">{displayName}</span>
+                </Link>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-2.5"
+                  onClick={() => void signOut()}
+                  aria-label="Sign out"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </Button>
+              </div>
             ) : (
-              <Link to="/login">
-                <Button variant="secondary" size="sm">
+              <Button asChild variant="primary" size="sm" className="px-3.5">
+                <Link to="/login">
                   <LogIn className="h-3.5 w-3.5" />
                   <span>Sign in</span>
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             )}
           </div>
         </div>
-
-        <nav
-          aria-label="Mobile navigation"
-          className="flex items-center gap-0.5 overflow-x-auto border-t px-2 py-1.5 md:hidden"
-        >
-          {NAV.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                `inline-flex h-8 shrink-0 items-center gap-1 rounded-[6px] px-2.5 text-[11px] font-medium ${
-                  isActive ? 'bg-[var(--elevated)] text-[var(--ink)]' : 'text-[var(--ink-muted)]'
-                }`
-              }
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{label}</span>
-            </NavLink>
-          ))}
-        </nav>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:py-8">
+      <main className="mx-auto max-w-5xl px-3 pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] pt-5 sm:px-4 sm:pt-8">
         <Outlet />
       </main>
+
+      {/* Floating Liquid Glass bottom dock on desktop & mobile (5 spacious tabs) */}
+      <nav
+        aria-label="Primary navigation"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 sm:px-4"
+        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))' }}
+      >
+        <GlassTabBar
+          aria-label="Primary navigation"
+          items={TABS}
+          value={activeTab}
+          onValueChange={(next) => navigate(TAB_PATHS[next])}
+          lens="liquid"
+          className="pointer-events-auto"
+        />
+      </nav>
     </div>
   );
 }

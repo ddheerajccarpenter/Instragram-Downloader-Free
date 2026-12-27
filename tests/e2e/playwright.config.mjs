@@ -12,6 +12,10 @@ export default defineConfig({
   use: {
     baseURL: process.env.E2E_BASE_URL || 'http://127.0.0.1:4173',
     headless: true,
+    launchOptions:
+      process.platform === 'darwin'
+        ? { args: ['--use-gl=angle', '--use-angle=metal', '--enable-unsafe-swiftshader'] }
+        : undefined,
   },
   webServer: {
     command: `npm --prefix "${webDir}" run preview -- --port 4173 --host 127.0.0.1`,

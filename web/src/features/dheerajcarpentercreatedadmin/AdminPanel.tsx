@@ -1,9 +1,15 @@
+import { Suspense, lazy } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { getSupabaseClient } from '../../lib/supabase';
+import { Surface } from '../../components/Surface';
 import { Button } from '../../components/Button';
+import { PageBootSkeleton, Skeleton, StatsGridSkeleton } from '../../components/Skeleton';
+import { PageTransition } from '../../components/PageTransition';
+
+const AdminEnhancerPanel = lazy(() => import('./AdminEnhancerPanel'));
 
 type AdminStats = {
   total_profiles: number;
@@ -15,15 +21,15 @@ type AdminStats = {
 
 function NotFound() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--bg)] px-4 text-center">
-      <p className="font-mono text-xs uppercase tracking-widest text-[var(--ink-subtle)]">404</p>
-      <h1 className="mt-2 text-lg font-semibold">Page not found</h1>
-      <p className="mt-1 text-sm text-[var(--ink-muted)]">The page you requested does not exist.</p>
-      <Link to="/" className="mt-5">
-        <Button size="sm" variant="secondary">
-          Return home
+    <div className="flex min-h-[100dvh] flex-col items-center justify-center px-4 text-center">
+      <Surface className="w-full max-w-sm p-8">
+        <p className="font-mono text-xs text-[var(--ink-subtle)]">404</p>
+        <h1 className="mt-2 text-lg font-semibold">Page not found</h1>
+        <p className="mt-1 text-sm text-[var(--ink-muted)]">The page you requested does not exist.</p>
+        <Button asChild size="sm" variant="secondary" className="mt-5">
+          <Link to="/">Return home</Link>
         </Button>
-      </Link>
+      </Surface>
     </div>
   );
 }
@@ -56,11 +62,7 @@ export default function AdminPanel() {
   });
 
   if (!authReady || (user && adminCheck.isLoading)) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] text-sm text-[var(--ink-muted)]">
-        Loading...
-      </div>
-    );
+    return <PageBootSkeleton />;
   }
 
   if (!user || adminCheck.data !== true) {
@@ -70,55 +72,70 @@ export default function AdminPanel() {
   const stats = statsQuery.data;
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      <header className="border-b">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-4">
+    <div className="min-h-[100dvh] text-[var(--ink)]">
+      <header
+        className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/85 backdrop-blur-md"
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+      >
+        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-3 px-4">
           <div className="flex items-center gap-3">
-            <Link to="/">
-              <Button size="sm" variant="ghost">
+            <Button asChild size="sm" variant="ghost">
+              <Link to="/">
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Back
-              </Button>
-            </Link>
-            <span className="h-4 w-px bg-[var(--border)]" />
+              </Link>
+            </Button>
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
               <ShieldCheck className="h-4 w-4 text-[var(--ok)]" />
               InstaVault Admin
             </span>
           </div>
-          <span className="text-xs text-[var(--ink-muted)]">{user.email}</span>
+          <span className="truncate font-mono text-xs text-[var(--ink-muted)]">
+            {user.email ?? 'Admin'}
+          </span>
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-8">
-        <h1 className="text-xl font-semibold tracking-tight">Overview</h1>
-        {statsQuery.isLoading ? (
-          <div className="h-24 rounded-[10px] border bg-[var(--surface)] animate-pulse" />
-        ) : statsQuery.isError ? (
-          <div className="rounded-[10px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] p-4 text-sm text-[var(--danger)]">
-            Unable to load admin statistics.
+      <main className="mx-auto max-w-4xl space-y-8 px-4 py-8">
+        <PageTransition>
+          <div className="space-y-8">
+            <section className="space-y-3">
+              <h1 className="text-xl font-semibold tracking-tight">Overview</h1>
+              {statsQuery.isLoading ? (
+                <StatsGridSkeleton />
+              ) : statsQuery.isError ? (
+                <Surface className="p-4 text-sm text-[var(--danger)]">
+                  Unable to load admin statistics.
+                </Surface>
+              ) : stats ? (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {[
+                    { label: 'Accounts', value: stats.total_profiles.toLocaleString() },
+                    { label: 'History', value: stats.total_history.toLocaleString() },
+                    { label: 'Saved media', value: stats.total_saved_media.toLocaleString() },
+                    {
+                      label: 'Storage used',
+                      value: `${(stats.total_saved_bytes / (1024 * 1024)).toFixed(2)} MB`,
+                    },
+                  ].map((card) => (
+                    <Surface key={card.label} className="p-4">
+                      <p className="text-xs text-[var(--ink-muted)]">{card.label}</p>
+                      <p className="mt-1 tabular-nums text-2xl font-semibold">{card.value}</p>
+                    </Surface>
+                  ))}
+                </div>
+              ) : null}
+            </section>
+
+            <Suspense fallback={<Skeleton className="h-64 w-full rounded-2xl" />}>
+              <AdminEnhancerPanel />
+            </Suspense>
+
+            <p className="border-t pt-4 text-xs text-[var(--ink-subtle)]">
+              Access is verified strictly on the server via `private.instavault_admins`. Future paid public access uses server-verified Cashfree webhooks writing to `public.instavault_entitlements`.
+            </p>
           </div>
-        ) : stats ? (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {[
-              { label: 'Accounts', value: stats.total_profiles },
-              { label: 'History Records', value: stats.total_history },
-              { label: 'Saved Media', value: stats.total_saved_media },
-              {
-                label: 'Storage Used',
-                value: `${(stats.total_saved_bytes / (1024 * 1024)).toFixed(2)} MB`,
-              },
-            ].map((card) => (
-              <div key={card.label} className="rounded-[10px] border bg-[var(--surface)] p-4">
-                <p className="text-xs text-[var(--ink-muted)]">{card.label}</p>
-                <p className="mt-1 tabular-nums text-2xl font-semibold">{card.value}</p>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        <p className="text-xs text-[var(--ink-subtle)]">
-          Admin authorization is stored exclusively in Supabase (`private.instavault_admins`) and checked server-side on every request.
-        </p>
+        </PageTransition>
       </main>
     </div>
   );

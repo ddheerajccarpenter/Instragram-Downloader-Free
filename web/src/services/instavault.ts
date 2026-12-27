@@ -67,7 +67,11 @@ async function authHeaders(extra: Record<string, string> = {}): Promise<HeadersI
   return { Authorization: `Bearer ${token}`, ...extra };
 }
 
-export async function ensureUserProfile(uid: string, email: string | null, displayName: string | null): Promise<Profile> {
+export async function ensureUserProfile(
+  uid: string,
+  email: string | null,
+  displayName: string | null,
+): Promise<Profile> {
   const supabase = getSupabaseClient();
   const { data: existing } = await supabase
     .from('instavault_profiles')
@@ -171,56 +175,17 @@ export async function fetchInstagramMedia(url: string): Promise<FetchMediaRespon
   if (res.ok && data?.ok) return data as FetchMediaResponse;
   return {
     ok: false,
-    code: typeof data?.code === 'string' ? data.code : typeof data?.error === 'string' ? data.error : `http_${res.status}`,
+    code:
+      typeof data?.code === 'string'
+        ? data.code
+        : typeof data?.error === 'string'
+          ? data.error
+          : `http_${res.status}`,
     message:
       typeof data?.message === 'string'
         ? data.message
         : 'Could not retrieve this link through an authorized Instagram API.',
   };
-}
-
-export type EnhanceImageResult = {
-  ok: true;
-  model: string;
-  resolution: '2K' | '4K';
-  enhanced_filename: string;
-  enhanced_mime: string;
-  enhanced_width: number | null;
-  enhanced_height: number | null;
-  enhanced_bytes: number;
-  enhanced_data_url: string;
-  saved_to_cloud: boolean;
-  original_signed_url: string | null;
-  enhanced_signed_url: string | null;
-  warning: string;
-};
-
-export async function enhanceImageWithGemini(params: {
-  file: File;
-  filename: string;
-  resolution: '2K' | '4K';
-  saveToCloud: boolean;
-}): Promise<EnhanceImageResult> {
-  const form = new FormData();
-  form.append('file', params.file);
-  form.append('filename', params.filename);
-  form.append('resolution', params.resolution);
-  form.append('save_to_cloud', String(params.saveToCloud));
-
-  const res = await fetch(edgeFunctionUrl('enhance-image'), {
-    method: 'POST',
-    headers: await authHeaders(),
-    body: form,
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.ok) {
-    const code = typeof data?.error === 'string' ? data.error : `http_${res.status}`;
-    if (code === 'gemini_not_configured') {
-      throw new Error('GEMINI_API_KEY is not configured on the backend Edge Function yet.');
-    }
-    throw new Error(`Enhancement failed (${code}).`);
-  }
-  return data as EnhanceImageResult;
 }
 
 export async function listSavedMedia(): Promise<SavedMediaRecord[]> {
