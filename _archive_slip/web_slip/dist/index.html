@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta
+      name="description"
+      content="Slip — Privacy-first universal clipboard synced between Android and the web with automatic 15-day expiration."
+    />
+    <title>Slip — Universal Clipboard</title>
+    <script>
+      // Prevent flash of wrong theme before hydration.
+      (function () {
+        try {
+          var t = localStorage.getItem('slip:theme');
+          var dark = t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-Bh2nXy6B.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/react-Bx-iS0yE.js">
+    <link rel="modulepreload" crossorigin href="/assets/firebase-SKIj4PSS.js">
+    <link rel="modulepreload" crossorigin href="/assets/supabase-DWudrBzn.js">
+    <link rel="modulepreload" crossorigin href="/assets/motion-Z0X9U-SO.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-B0zlhqON.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

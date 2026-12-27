@@ -1,0 +1,16 @@
+{
+  "name": "slip-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:backend": "node --test --test-concurrency=1 backend/",
+    "test:e2e": "playwright test -c e2e/playwright.config.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.121.0",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="description" content="InstaVault — Save what inspires you. Multi-image Instagram downloader, smart filenames, and Gemini AI image enhancer." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="InstaVault" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/icons/icon.svg" />
+    <title>InstaVault — Save what inspires you</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('instavault:theme');
+          var dark = t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-BfAE0dUF.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/react-DqZbJmzX.js">
+    <link rel="modulepreload" crossorigin href="/assets/firebase-CVeN1Ky5.js">
+    <link rel="modulepreload" crossorigin href="/assets/supabase-CcgV-TLq.js">
+    <link rel="modulepreload" crossorigin href="/assets/motion-Z0X9U-SO.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-vs2HxSxu.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
